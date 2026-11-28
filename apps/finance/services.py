@@ -97,6 +97,12 @@ def _remaining_entries(items, side):
     return [{"item": item, "left": item_remaining(item)} for item in items if item.side == side and item_remaining(item) > 0]
 
 
+def _own_payment_first(payments, document):
+    own = [row for row in payments if row["item"].document_id == document.pk]
+    older = [row for row in payments if row["item"].document_id != document.pk]
+    return own + older
+
+
 def _pair(document, payment, debt, amount):
     allocate_pair(debt, payment, amount, document)
 
@@ -229,9 +235,14 @@ def _settle_on(document, party, *, allocations, fifo, currency=None, allow_empty
             raise ValidationError("Один зачёт не смешивает валюты.")
         plan.append((targets, amount, order.currency if order is not None else item.currency))
     for targets, amount, deal_currency in plan:
+        # This payment closes the named order first. An older advance is used only
+        # when this payment is smaller than the amount being closed.
         _take_amount(
             document,
-            [row for row in payments if row["item"].currency == deal_currency],
+            _own_payment_first(
+                [row for row in payments if row["item"].currency == deal_currency],
+                document,
+            ),
             targets,
             amount,
         )

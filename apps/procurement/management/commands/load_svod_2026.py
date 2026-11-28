@@ -2,7 +2,7 @@
 
 The workbook stays out of git. Payments are taken from the свод in the purchase
 currency (rubles). The som column is the operator's own conversion and is not posted.
-Bank statement files are not imported: they mix taxes, railway and conversions.
+Statement lines are applied afterwards by apply_mbank_2026.
 """
 
 import re
