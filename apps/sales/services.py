@@ -108,7 +108,7 @@ def _typed_rows(lines):
     return rows
 
 
-def _ship_and_take_money(sale, rows, placed, *, customer, effective_date, paid, account, actor, ship=True):
+def _ship_and_take_money(sale, rows, placed, *, customer, effective_date, paid, account, actor, payment_method=""):
     """The goods leave the warehouse and the money paid now goes to the cash desk."""
     from apps.finance.models import CashOperation
     from apps.finance.services import record_money
@@ -116,7 +116,7 @@ def _ship_and_take_money(sale, rows, placed, *, customer, effective_date, paid, 
 
     sale_lines = list(sale.lines.order_by("pk"))
     by_warehouse = defaultdict(list)
-    for (row, location), sale_line in zip(placed if ship else [], sale_lines if ship else [], strict=True):
+    for (row, location), sale_line in zip(placed, sale_lines, strict=True):
         by_warehouse[location.warehouse].append(
             {
                 "product": row["product"],
@@ -153,6 +153,7 @@ def _ship_and_take_money(sale, rows, placed, *, customer, effective_date, paid, 
             note=f"Оплата по продаже {sale.document.number}",
             actor=actor,
             sale=sale,
+            payment_method=payment_method,
         )
 
 
@@ -164,6 +165,7 @@ def sell_and_ship(
     lines,
     paid=None,
     account=None,
+    payment_method="",
     driver="",
     vehicle="",
     note="",
@@ -187,7 +189,15 @@ def sell_and_ship(
         vehicle=vehicle,
     )
     _ship_and_take_money(
-        sale, rows, placed, customer=customer, effective_date=effective_date, paid=paid, account=account, actor=actor
+        sale,
+        rows,
+        placed,
+        customer=customer,
+        effective_date=effective_date,
+        paid=paid,
+        account=account,
+        actor=actor,
+        payment_method=payment_method,
     )
     return sale
 
@@ -222,6 +232,7 @@ def update_sale(
     lines,
     paid=None,
     account=None,
+    payment_method="",
     driver="",
     vehicle="",
     note="",
@@ -244,8 +255,6 @@ def update_sale(
         raise ValidationError("Продажа оформляется на покупателя.")
     Party.objects.select_for_update().get(pk=customer.pk)
     rows = _typed_rows(lines)
-    # A sale made before the cashier form, without a shipment, stays without one when changed.
-    shipped = sale_issues(sale).exists()
     for money in list(sale_payments(sale)):
         delete_document(money.document, actor=actor)
     for issue in list(sale_issues(sale)):
@@ -253,7 +262,8 @@ def update_sale(
     document = sale.document
     if document.state == Document.State.POSTED:
         unpost_document(document, actor=actor, detail="Продажа изменяется.")
-    placed = _issue_places(rows) if shipped else []
+    # Every sale ships its goods: without stock there is no sale.
+    placed = _issue_places(rows)
     document = Document.objects.select_for_update().get(pk=document.pk)
     document.effective_date = effective_date
     document.note = note or ""
@@ -297,7 +307,7 @@ def update_sale(
         paid=paid,
         account=account,
         actor=actor,
-        ship=shipped,
+        payment_method=payment_method,
     )
     return sale
 

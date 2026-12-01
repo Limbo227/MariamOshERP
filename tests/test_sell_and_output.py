@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 
 from apps.core.models import Document, Organization, Party
 from apps.core.services import record_opening
-from apps.finance.models import MoneyAccount
+from apps.finance.models import MoneyAccount, MoneyDocument
 from apps.finance.queries import money_balance, party_amount
 from apps.inventory.models import GoodsIssue, Product, ProductCategory, StorageLocation, Warehouse
 from apps.inventory.queries import stock_qty
@@ -389,7 +389,7 @@ def test_new_sidebar_lists_production_and_sales(cashier):
     assert reverse("sale_list") in html
 
 
-def test_old_sale_without_shipment_stays_without_shipment_when_changed(shop):
+def test_old_sale_without_shipment_ships_when_changed_and_needs_stock(shop):
     from apps.sales.services import record_sale
 
     sale = record_sale(
@@ -397,7 +397,63 @@ def test_old_sale_without_shipment_stays_without_shipment_when_changed(shop):
         effective_date=DAY,
         lines=[{"product": shop.flour, "quantity": "500", "price": "43", "bags": 10}],
     )
+    with pytest.raises(ValidationError) as caught:
+        update_sale(sale, customer=shop.customer, effective_date=DAY, lines=[{"product": shop.flour, "count": "150", "price": "2150"}])
+    assert "Не хватает" in " ".join(caught.value.messages)
     update_sale(sale, customer=shop.customer, effective_date=DAY, lines=[{"product": shop.flour, "count": "12", "price": "2150"}])
-    assert not sale_issues(sale).exists()
-    assert stock_qty(shop.flour, shop.flour_bin) == (Decimal("5000"), 100)
+    assert sale_issues(sale).exists()
+    assert stock_qty(shop.flour, shop.flour_bin) == (Decimal("4400"), 88)
     assert party_amount(shop.customer, "receivable", "they_owe", "KGS") == Decimal("25800.00")
+
+
+def test_sale_payment_goes_to_cash_or_to_the_bank_by_qr_or_transfer(shop):
+    from apps.finance.models import PaymentMethod
+
+    bank = MoneyAccount.objects.create(name="Мбанк KGS", kind=MoneyAccount.Kind.BANK)
+    cash_sale = sell_and_ship(
+        customer=shop.customer,
+        effective_date=DAY,
+        lines=[{"product": shop.flour, "count": "1", "price": "2150"}],
+        paid="2150",
+        account=shop.cash,
+        payment_method=PaymentMethod.QR,
+    )
+    qr_sale = sell_and_ship(
+        customer=shop.customer,
+        effective_date=DAY,
+        lines=[{"product": shop.flour, "count": "1", "price": "2150"}],
+        paid="2150",
+        account=bank,
+        payment_method=PaymentMethod.QR,
+    )
+    # Money in a cash desk is always cash, whatever was ticked.
+    assert cash_sale.payments.get().payment_method == PaymentMethod.CASH
+    assert qr_sale.payments.get().payment_method == PaymentMethod.QR
+    assert money_balance(bank) == Decimal("2150.00")
+
+
+def test_sale_screen_puts_qr_money_on_the_bank_account(cashier, shop):
+    from django.urls import reverse
+
+    from apps.finance.models import PaymentMethod
+
+    bank = MoneyAccount.objects.create(name="Мбанк KGS", kind=MoneyAccount.Kind.BANK)
+    response = cashier.post(
+        reverse("sale_create"),
+        {
+            "effective_date": "2026-11-28",
+            "customer": shop.customer.pk,
+            "product": ["Мука Барс в/с 50 кг"],
+            "count": ["2"],
+            "price": ["2150"],
+            "paid": "4300",
+            "method": "QR",
+            "account": shop.cash.pk,
+        },
+    )
+    assert response.status_code == 302
+    money = MoneyDocument.objects.get()
+    assert money.account == bank
+    assert money.payment_method == PaymentMethod.QR
+    assert money_balance(shop.cash) == Decimal("0")
+

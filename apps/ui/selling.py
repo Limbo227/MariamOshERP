@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.core.models import Currency, Party
-from apps.finance.models import CashOperation, MoneyAccount, MoneyDocument
+from apps.finance.models import CashOperation, MoneyAccount, MoneyDocument, PaymentMethod
 from apps.finance.queries import party_amount
 from apps.inventory.models import Product
 from apps.sales.models import Sale, SaleLine
@@ -31,6 +31,22 @@ from apps.ui.lines import Catalog, blank_rows, finished_products, read_rows, to_
 
 def _catalog():
     return Catalog(finished_products(), with_prices=True)
+
+
+def _method_of(account):
+    return PaymentMethod.CASH if account.kind == MoneyAccount.Kind.CASH else PaymentMethod.TRANSFER
+
+
+def _default_account(accounts, method):
+    kind = MoneyAccount.Kind.CASH if method == PaymentMethod.CASH else MoneyAccount.Kind.BANK
+    return next((a.pk for a in accounts if a.kind == kind), "")
+
+
+def _account_for(accounts, method, chosen):
+    """Cash goes to a cash desk, QR and transfer to a bank account in soms."""
+    kind = MoneyAccount.Kind.CASH if method == PaymentMethod.CASH else MoneyAccount.Kind.BANK
+    fitting = [a for a in accounts if a.kind == kind]
+    return next((a for a in fitting if str(a.pk) == str(chosen)), fitting[0] if fitting else None)
 
 
 def _accounts():
@@ -115,6 +131,18 @@ def sale_list(request):
         .values("sale_id")
         .annotate(paid=Sum("amount"))
     }
+    methods = {}
+    for sale_id, method in MoneyDocument.objects.filter(sale__in=list(page), document__reversal__isnull=True).values_list(
+        "sale_id", "payment_method"
+    ):
+        methods.setdefault(sale_id, set()).add(PaymentMethod(method).label if method else "")
+    from apps.inventory.models import IssueLine
+
+    shipped = set(
+        IssueLine.objects.filter(sale_line__sale__in=list(page), issue__document__reversal__isnull=True).values_list(
+            "sale_line__sale_id", flat=True
+        )
+    )
     rows = []
     totals = {"total": Decimal("0"), "paid": Decimal("0"), "credit": Decimal("0")}
     for sale in page:
@@ -128,6 +156,8 @@ def sale_list(request):
                 "paid": got,
                 "credit": total - got,
                 "cancelled": cancelled,
+                "shipped": sale.pk in shipped,
+                "method": ", ".join(sorted(label for label in methods.get(sale.pk, ()) if label)),
                 "products": ", ".join(line.product.name for line in sale.lines.all()),
             }
         )
@@ -163,12 +193,13 @@ def _form_from_sale(sale, accounts):
     """The sale as the cashier typed it: sacks and price per sack, the money taken with it."""
     figures = sale_figures(sale)
     payments = list(sale_payments(sale))
-    default_account = next((a.pk for a in accounts if a.kind == MoneyAccount.Kind.CASH), accounts[0].pk if accounts else "")
+    default_account = _default_account(accounts, PaymentMethod.CASH)
     form = {
         "effective_date": sale.document.effective_date,
         "customer": str(sale.customer_id),
         "paid": format_money(figures["paid"]) if figures["paid"] else "",
         "account": str(payments[0].account_id if payments else default_account),
+        "method": (payments[0].payment_method or _method_of(payments[0].account)) if payments else PaymentMethod.CASH,
         "driver": sale.driver,
         "vehicle": sale.vehicle,
         "note": sale.document.note,
@@ -214,9 +245,8 @@ def _sale_page(request, sale=None):
             "effective_date": timezone.localdate(),
             "customer": request.GET.get("customer") or "",
             "paid": "",
-            "account": str(
-                next((a.pk for a in accounts if a.kind == MoneyAccount.Kind.CASH), accounts[0].pk if accounts else "")
-            ),
+            "account": str(_default_account(accounts, PaymentMethod.CASH)),
+            "method": PaymentMethod.CASH,
             "driver": "",
             "vehicle": "",
             "note": "",
@@ -225,7 +255,7 @@ def _sale_page(request, sale=None):
     locked = sale_change_blocker(sale) if sale is not None else ""
     error = ""
     if request.method == "POST" and not locked:
-        for key in ("customer", "paid", "account", "driver", "vehicle", "note"):
+        for key in ("customer", "paid", "account", "method", "driver", "vehicle", "note"):
             form[key] = (request.POST.get(key) or "").strip()
         problems = []
         try:
@@ -240,9 +270,14 @@ def _sale_page(request, sale=None):
         except ValueError:
             paid = Decimal("0")
             problems.append("Оплата: введите число.")
-        account = next((a for a in accounts if str(a.pk) == form["account"]), None)
+        if form["method"] not in PaymentMethod.values:
+            form["method"] = PaymentMethod.CASH
+        account = _account_for(accounts, form["method"], form["account"])
         if paid > 0 and account is None:
-            problems.append("Выберите кассу, куда пришли деньги.")
+            if form["method"] == PaymentMethod.CASH:
+                problems.append("Нет кассы для наличных. Заведите её: Финансы → Кассы → Добавить кассу.")
+            else:
+                problems.append("Нет банковского счёта в сомах (Мбанк). Заведите его: Финансы → Банковские счета.")
         rows, shown, bad = read_rows(request, catalog, with_price=True)
         if bad:
             problems.append("Проверьте строки товаров, отмеченные красным.")
@@ -253,6 +288,7 @@ def _sale_page(request, sale=None):
                 lines=rows,
                 paid=paid,
                 account=account,
+                payment_method=form["method"],
                 driver=form["driver"],
                 vehicle=form["vehicle"],
                 note=form["note"],
@@ -285,6 +321,9 @@ def _sale_page(request, sale=None):
         "form": form,
         "customers": customers,
         "accounts": accounts,
+        "methods": PaymentMethod.choices,
+        "has_cash": any(a.kind == MoneyAccount.Kind.CASH for a in accounts),
+        "has_bank": any(a.kind == MoneyAccount.Kind.BANK for a in accounts),
         "position": customer_position(selected),
         "error": error,
         "sale": sale,
@@ -299,6 +338,7 @@ def _sale_page(request, sale=None):
                 "debt_base": (position["debt"] - own) if position and selected and selected.pk == sale.customer_id else None,
                 "state": "cancelled" if locked else "posted",
                 "unshipped": not sale_issues(sale).exists(),
+
                 "locked": locked,
                 "doc_menu": [] if locked else _sale_menu(sale),
                 "print_url": reverse("sale_print", args=[sale.pk]),

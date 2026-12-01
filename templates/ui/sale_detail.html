@@ -51,7 +51,7 @@
     </table>
     <p class="mt-3">Всего на сумму: <b>{{ amount_words }}</b></p>
     <table class="mt-3 border-collapse">
-      <tr><td class="border border-slate-500 px-2 py-1">Оплачено при отгрузке</td><td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ figures.paid|money }}</td></tr>
+      <tr><td class="border border-slate-500 px-2 py-1">Оплачено при отгрузке{% for money in payments %}{% if forloop.first %} ({% endif %}{{ money.get_payment_method_display|lower }}{% if not forloop.last %}, {% else %}){% endif %}{% endfor %}</td><td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ figures.paid|money }}</td></tr>
       <tr><td class="border border-slate-500 px-2 py-1">Под реализацию (в долг)</td><td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ figures.credit|money }}</td></tr>
     </table>
     <div class="mt-8 grid grid-cols-2 gap-8">
@@ -65,7 +65,7 @@
       <h2 class="mb-2 text-base font-semibold">Что записано</h2>
       <ul class="space-y-1 text-slate-700">
         {% for issue in issues %}<li>Отгрузка {{ issue.document.number }} со склада «{{ issue.warehouse.name }}»</li>{% endfor %}
-        {% for money in payments %}<li>Оплата {{ money.document.number }}: <span class="tabular-nums">{{ money.amount|money }}</span> сом → {{ money.account.name }}</li>{% empty %}<li>Оплаты при отгрузке не было — вся сумма в долге покупателя.</li>{% endfor %}
+        {% for money in payments %}<li>Оплата {{ money.document.number }}: <span class="tabular-nums">{{ money.amount|money }}</span> сом — {{ money.get_payment_method_display|default:"" }} → {{ money.account.name }}</li>{% empty %}<li>Оплаты при отгрузке не было — вся сумма в долге покупателя.</li>{% endfor %}
       </ul>
     </div>
     <p class="text-sm text-slate-600">Изменить или удалить продажу — «Открыть документ»: та же форма, в которой её проводили.</p>

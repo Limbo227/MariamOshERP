@@ -120,6 +120,29 @@
     update();
   });
 
+  // Sale: cash goes to a cash desk, QR and transfer to a bank account. The list shows only those.
+  var methods = document.querySelector("[data-pay-method]");
+  var accountSelect = document.querySelector("select[name=account]");
+  if (methods && accountSelect) {
+    var syncAccounts = function () {
+      var checked = methods.querySelector("input:checked");
+      var kind = checked && checked.value === "CASH" ? "CASH" : "BANK";
+      var current = accountSelect.options[accountSelect.selectedIndex];
+      var firstFit = null;
+      Array.prototype.forEach.call(accountSelect.options, function (option) {
+        var fits = option.dataset.kind === kind;
+        option.hidden = !fits;
+        option.disabled = !fits;
+        if (fits && !firstFit) firstFit = option;
+      });
+      if (!current || current.dataset.kind !== kind) {
+        if (firstFit) firstFit.selected = true;
+      }
+    };
+    methods.addEventListener("change", syncAccounts);
+    syncAccounts();
+  }
+
   // Sale: «в долг» and «долг после продажи» follow the total and the amount paid now.
   var paid = document.getElementById("paid");
   if (paid) {

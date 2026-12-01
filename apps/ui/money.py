@@ -18,6 +18,7 @@ from apps.finance.models import (
     MoneyAccount,
     MoneyDocument,
     OpenItem,
+    PaymentMethod,
 )
 from apps.finance.queries import item_remaining, money_balance, supplier_balances
 from apps.finance.services import (
@@ -118,7 +119,14 @@ class ConvertForm(StyledForm):
 
 class CustomerReceiptForm(StyledForm):
     party = forms.ModelChoiceField(label="Покупатель", queryset=Party.objects.none())
-    account = forms.ModelChoiceField(label="Счёт зачисления", queryset=MoneyAccount.objects.none())
+    account = forms.ModelChoiceField(label="Куда пришли деньги", queryset=MoneyAccount.objects.none())
+    payment_method = forms.ChoiceField(
+        label="Как оплатил",
+        choices=PaymentMethod.choices,
+        initial=PaymentMethod.CASH,
+        required=False,
+        help_text="Наличные — только в кассу. QR и перевод — на счёт в банке.",
+    )
     amount = money_field("Сумма")
     effective_date = date_field("Дата")
     external_reference = forms.CharField(label="Внешний номер", required=False)
@@ -127,8 +135,21 @@ class CustomerReceiptForm(StyledForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["party"].queryset = Party.objects.filter(is_customer=True, active=True).order_by("name")
-        self.fields["account"].queryset = MoneyAccount.objects.filter(active=True).order_by("name")
+        self.fields["account"].queryset = MoneyAccount.objects.filter(active=True).order_by("kind", "name")
         self.fields["account"].label_from_instance = _account_label
+
+    def clean(self):
+        cleaned = super().clean()
+        account, method = cleaned.get("account"), cleaned.get("payment_method")
+        if account is not None and not method:
+            method = PaymentMethod.CASH if account.kind == MoneyAccount.Kind.CASH else PaymentMethod.TRANSFER
+            cleaned["payment_method"] = method
+        if account is not None and method:
+            if method == PaymentMethod.CASH and account.kind != MoneyAccount.Kind.CASH:
+                self.add_error("account", "Наличные принимаются в кассу. Выберите кассу.")
+            if method != PaymentMethod.CASH and account.kind != MoneyAccount.Kind.BANK:
+                self.add_error("account", "QR и перевод приходят на счёт в банке. Выберите банковский счёт.")
+        return cleaned
 
 
 class ShipmentExpenseForm(StyledForm):
@@ -301,7 +322,15 @@ def finance_home(request):
 
 @erp_page
 def customer_receipt_create(request):
-    form = CustomerReceiptForm(request.POST or None)
+    initial = {}
+    for key in ("party", "account"):
+        if (request.GET.get(key) or "").isdigit():
+            initial[key] = int(request.GET[key])
+    if "account" in initial:
+        chosen = MoneyAccount.objects.filter(pk=initial["account"]).first()
+        if chosen is not None and chosen.kind == MoneyAccount.Kind.BANK:
+            initial["payment_method"] = PaymentMethod.TRANSFER
+    form = CustomerReceiptForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
@@ -312,6 +341,7 @@ def customer_receipt_create(request):
                 amount=data["amount"],
                 effective_date=data["effective_date"],
                 party=data["party"],
+                payment_method=data["payment_method"],
                 external_reference=data.get("external_reference") or "",
                 note=data.get("note") or "",
                 actor=request.user,
@@ -542,6 +572,9 @@ def _money_initial(money):
         initial["supplier"] = money.party_id
     elif effect == CashOperation.Effect.RECEIVE_FROM_PARTY:
         initial["party"] = money.party_id
+        initial["payment_method"] = money.payment_method or (
+            PaymentMethod.CASH if money.account.kind == MoneyAccount.Kind.CASH else PaymentMethod.TRANSFER
+        )
     elif effect == CashOperation.Effect.PAY_EXPENSE:
         initial.update({"operation": money.operation_id, "order": money.order_id, "shipment": money.shipment_id})
     elif effect == CashOperation.Effect.SHIPMENT_EXPENSE:
@@ -632,6 +665,7 @@ def money_detail(request, pk):
                     values["allocations"] = _allocations(request.POST, debts) or None
                 elif effect == CashOperation.Effect.RECEIVE_FROM_PARTY:
                     values["party"] = data["party"]
+                    values["payment_method"] = data["payment_method"]
                 elif effect == CashOperation.Effect.PAY_EXPENSE:
                     values.update(operation=data["operation"], order=data.get("order"), shipment=data.get("shipment"))
                 elif effect == CashOperation.Effect.SHIPMENT_EXPENSE:

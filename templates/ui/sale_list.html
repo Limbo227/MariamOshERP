@@ -37,10 +37,11 @@
             <td>{{ row.sale.customer.name }}</td>
             <td class="max-w-md text-slate-600">{{ row.products|truncatechars:90 }}</td>
             <td class="text-right font-semibold tabular-nums">{{ row.total|money }}</td>
-            <td class="text-right tabular-nums">{% if row.paid %}{{ row.paid|money }}{% else %}—{% endif %}</td>
+            <td class="text-right tabular-nums">{% if row.paid %}{{ row.paid|money }}<span class="block text-xs text-slate-500">{{ row.method }}</span>{% else %}—{% endif %}</td>
             <td class="text-right tabular-nums">{% if row.credit %}{{ row.credit|money }}{% else %}—{% endif %}</td>
             <td class="text-slate-600">{{ row.sale.driver|default:"—" }}{% if row.sale.vehicle %}<span class="block text-xs text-slate-500">{{ row.sale.vehicle }}</span>{% endif %}</td>
             <td>
+              {% if not row.shipped and not row.cancelled %}<span class="badge badge-warn mb-1">Без отгрузки</span><br>{% endif %}
               {% if row.cancelled %}<span class="badge badge-bad">Отменена</span>
               {% elif not row.credit %}<span class="badge badge-ok">Оплачено</span>
               {% elif row.paid %}<span class="badge badge-warn">Частично</span>

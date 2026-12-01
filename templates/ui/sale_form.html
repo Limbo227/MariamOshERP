@@ -14,7 +14,7 @@
   {% else %}
     <p class="mb-4 max-w-3xl text-sm text-slate-600">Одна запись: товар уходит со склада, оплата — в кассу, остаток — в долг покупателя. Товар пишите и выбирайте из подсказок; цена подставится по последней продаже, её можно изменить.</p>
   {% endif %}
-  {% if sale and unshipped and not locked %}<p class="mb-4 max-w-4xl rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">Эта продажа заведена без отгрузки со склада. После изменения она так и останется без отгрузки: меняются строки, сумма и долг покупателя.</p>{% endif %}
+  {% if sale and unshipped and not locked %}<p class="mb-4 max-w-4xl rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">По этой продаже отгрузки со склада ещё нет: её завели до формы продажи. При проведении товар отгрузится со склада — без остатка продажа не проведётся.</p>{% endif %}
   {% if error %}<div class="mb-4 max-w-4xl rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">{{ error|friendly }}</div>{% endif %}
   <form method="post" id="sale-form" class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
     {% csrf_token %}
@@ -97,11 +97,23 @@
             <button type="button" class="btn-ghost whitespace-nowrap" data-pay-all>Всё</button>
           </span>
         </label>
-        <label class="mt-3 block text-sm font-medium">Куда
+        <fieldset class="mt-3">
+          <legend class="text-sm font-medium">Куда пришли деньги</legend>
+          <div class="mt-1 grid gap-1.5" data-pay-method>
+            {% for value, label in methods %}
+              <label class="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 text-sm has-[:checked]:border-accent has-[:checked]:bg-accent-soft">
+                <input type="radio" name="method" value="{{ value }}" class="h-4 w-4 accent-[var(--color-accent)]" {% if form.method == value %}checked{% endif %}>
+                {% if value == "CASH" %}Наличными в кассу{% elif value == "QR" %}QR — на счёт Мбанк{% else %}Перевод на счёт Мбанк{% endif %}
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <label class="mt-3 block text-sm font-medium">Касса или счёт
           <select name="account" class="field-input">
-            {% for account in accounts %}<option value="{{ account.pk }}" {% if form.account == account.pk|stringformat:"s" %}selected{% endif %}>{{ account.name }}</option>{% endfor %}
+            {% for account in accounts %}<option value="{{ account.pk }}" data-kind="{{ account.kind }}" {% if form.account == account.pk|stringformat:"s" %}selected{% endif %}>{{ account.name }}</option>{% endfor %}
           </select>
         </label>
+        {% if not has_cash %}<p class="mt-2 text-xs text-amber-800">Кассы пока нет — наличные некуда принять. <a class="underline" href="{% url 'account_create' 'CASH' %}">Добавить кассу</a></p>{% endif %}
         <dl class="mt-4 grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 border-t border-line pt-3 text-sm">
           <dt class="text-slate-500">В долг (под реализацию)</dt><dd class="text-right font-semibold tabular-nums"><span data-credit>0</span> сом</dd>
           <dt class="font-semibold">Долг после продажи</dt><dd class="text-right font-semibold tabular-nums"><span data-debt-after>0</span> сом</dd>
