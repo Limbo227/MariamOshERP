@@ -457,3 +457,28 @@ def test_sale_screen_puts_qr_money_on_the_bank_account(cashier, shop):
     assert money.payment_method == PaymentMethod.QR
     assert money_balance(shop.cash) == Decimal("0")
 
+
+def test_director_sees_today_output_sales_money_and_debts(cashier, shop):
+    from django.urls import reverse
+    from django.utils import timezone
+
+    today = timezone.localdate()
+    record_daily_output(
+        effective_date=today,
+        rows=[{"product": shop.flour, "count": "10"}],
+    )
+    sell_and_ship(
+        customer=shop.customer,
+        effective_date=today,
+        lines=[{"product": shop.flour, "count": "2", "price": "2150"}],
+        paid="1000",
+        account=shop.cash,
+    )
+    page = cashier.get(reverse("dashboard"))
+    assert page.status_code == 200
+    figures = page.context["director"]
+    assert figures["output_today"]["bags"] == 10
+    assert figures["output_today"]["tons"] == Decimal("0.5")
+    assert figures["sales_today"] == {"amount": Decimal("4300.00"), "count": 1}
+    assert figures["money_today"]["in"] == Decimal("1000.00")
+    assert figures["customer_debt"]["amount"] == Decimal("3300.00")

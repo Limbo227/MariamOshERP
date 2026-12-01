@@ -26,7 +26,10 @@ def dashboard_context():
     status_counts = {
         row["status"]: row["total"] for row in Shipment.objects.values("status").annotate(total=Count("pk"))
     }
+    from apps.ui.director import director_figures
+
     return {
+        "director": director_figures(),
         "organization": Organization.objects.only("legal_name").first(),
         "supplier_count": Party.objects.filter(is_supplier=True, active=True).count(),
         "purchase_count": PurchaseOrder.objects.filter(~_reversed()).count(),

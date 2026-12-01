@@ -9,6 +9,74 @@
     <a class="underline" href="{% url 'product_list' %}">Номенклатура</a>
   </p>
 
+  {% with d=director %}
+  <section class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-label="Сегодня">
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Выпуск муки сегодня</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ d.output_today.tons|decimals:1 }} <span class="text-sm font-normal text-slate-500">т</span></p>
+      <p class="text-xs text-slate-500">{{ d.output_today.bags }} мешков · за месяц {{ d.output_month.tons|decimals:1 }} т</p>
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'production_list' %}">Выпуск за день →</a>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Продажи сегодня</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ d.sales_today.amount|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      <p class="text-xs text-slate-500">{{ d.sales_today.count }} накладных · за месяц {{ d.sales_month.amount|money }} сом</p>
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'sale_list' %}">Продажи →</a>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Деньги пришли сегодня</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ d.money_today.in|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      <p class="text-xs text-slate-500">касса и банк, без переводов между своими счетами</p>
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'cash_book' %}">Кассовая книга →</a>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Деньги ушли сегодня</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ d.money_today.out|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      <p class="text-xs text-slate-500">расходы, оплаты, подотчёт; сдача в банк не считается</p>
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'finance_home' %}">Журнал денег →</a>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Нам должны покупатели</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ d.customer_debt.amount|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      <p class="text-xs text-slate-500">{{ d.customer_debt.count }} покупателей</p>
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'customer_debts' %}">Покупатели и долги →</a>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Мы должны поставщикам</h2>
+      {% for row in d.payables %}<p class="mt-1 text-lg font-semibold tabular-nums">{{ row.amount|money }} <span class="text-sm font-normal text-slate-500">{{ row.currency }}</span></p>{% empty %}<p class="mt-1 text-lg font-semibold">—</p>{% endfor %}
+      {% if d.advances %}<p class="text-xs text-slate-500">аванс: {% for row in d.advances %}{{ row.amount|money }} {{ row.currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'report_suppliers' %}">Долги и авансы →</a>
+    </article>
+  </section>
+  <section class="mt-4 grid gap-4 lg:grid-cols-2">
+    <div class="card overflow-x-auto">
+      <h2 class="flex items-center justify-between p-3 text-base font-semibold">Деньги на счетах <span class="text-xs font-normal text-slate-500">каждая валюта отдельно</span></h2>
+      <table class="data-table">
+        <thead><tr><th>Счёт</th><th>Тип</th><th class="text-right">Остаток</th></tr></thead>
+        <tbody>
+          {% for row in d.accounts %}
+            <tr data-href="{% url 'cash_book' %}?account={{ row.account.pk }}"><td>{{ row.account.name }}</td><td>{{ row.account.get_kind_display }}</td><td class="text-right font-semibold tabular-nums">{{ row.balance|money }} {{ row.account.currency }}</td></tr>
+          {% empty %}<tr><td colspan="3" class="px-3 py-6 text-center text-slate-500">Счетов нет.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2 class="p-3 text-base font-semibold">Требует внимания</h2>
+      <ul class="divide-y divide-line">
+        {% for item in d.attention %}
+          <li class="flex items-start gap-3 px-3 py-2">
+            <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full {% if item.level == 'bad' %}bg-red-600{% else %}bg-amber-500{% endif %}"></span>
+            <div class="min-w-0 flex-1"><p class="text-sm font-medium">{{ item.title }}</p><p class="text-xs text-slate-500">{{ item.note }}</p></div>
+            <a class="btn-ghost" href="{{ item.url }}">Открыть</a>
+          </li>
+        {% empty %}
+          <li class="px-3 py-6 text-center text-sm text-slate-500">Всё в порядке.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+  {% endwith %}
+
   <section class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Показатели">
     <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <h2 class="text-sm text-slate-500"><a class="no-underline hover:underline" href="{% url 'party_list' %}?role=supplier&active=1">Активные поставщики</a></h2>
