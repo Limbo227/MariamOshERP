@@ -325,6 +325,8 @@ def record_money(
     shipment=None,
     expense_category=None,
     sale=None,
+    payment_method="",
+    counterparty="",
 ):
     require_active(operation)
     require_active(account)
@@ -407,6 +409,8 @@ def record_money(
         shipment=shipment,
         expense_category=expense_category,
         sale=sale,
+        payment_method=_method_for(account, payment_method),
+        counterparty=(counterparty or "").strip()[:200],
     )
     locked = lock_accounts([account] if counter_account is None else [account, counter_account])
     account = locked[account.pk]
@@ -496,7 +500,20 @@ def settle_supplier(*, party, effective_date, allocations=None, fifo=False, curr
 
 
 @transaction.atomic
-def recognize_accountable(*, advance, operation, amount, effective_date, order=None, shipment=None, note="", actor=None):
+def _method_for(account, method):
+    """Cash desk money is always cash. Bank money is QR or a transfer; transfer when not said."""
+    from apps.finance.models import PaymentMethod
+
+    if account.kind == MoneyAccount.Kind.CASH:
+        return PaymentMethod.CASH
+    if method in (PaymentMethod.QR, PaymentMethod.TRANSFER):
+        return method
+    return PaymentMethod.TRANSFER
+
+
+def recognize_accountable(
+    *, advance, operation, amount, effective_date, order=None, shipment=None, note="", actor=None, expense_category=None
+):
     require_active(operation)
     if operation.effect != CashOperation.Effect.PAY_EXPENSE:
         raise ValidationError("Подтверждённый расход проводится операцией расхода.")
@@ -525,6 +542,7 @@ def recognize_accountable(*, advance, operation, amount, effective_date, order=N
         amount=amount,
         order=order,
         shipment=shipment,
+        expense_category=expense_category,
     )
     recognized = add_open_item(
         document,
@@ -796,6 +814,8 @@ def update_money(
     expense_category=None,
     allocations=None,
     actor=None,
+    payment_method=None,
+    counterparty=None,
 ):
     """Change a posted money document and post it again under the same number.
 
@@ -885,5 +905,7 @@ def update_money(
         order=order,
         shipment=shipment,
         expense_category=expense_category,
+        payment_method=_method_for(account, payment_method if payment_method is not None else money.payment_method),
+        counterparty=(counterparty if counterparty is not None else money.counterparty or "")[:200],
     )
     return repost_money_document(money, actor=actor, allocations=allocations or None, fifo=None)

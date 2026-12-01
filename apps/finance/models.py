@@ -154,6 +154,14 @@ class ExpenseCategory(models.Model):
         return self.name
 
 
+class PaymentMethod(models.TextChoices):
+    """How the money came or went. Cash goes through a cash desk, QR and transfer through the bank."""
+
+    CASH = "CASH", "Наличными"
+    QR = "QR", "QR"
+    TRANSFER = "TRANSFER", "Перевод на счёт"
+
+
 class MoneyDocument(models.Model):
     document = models.OneToOneField("core.Document", on_delete=models.PROTECT, related_name="money")
     operation = models.ForeignKey(CashOperation, on_delete=models.PROTECT, related_name="money_documents")
@@ -196,6 +204,10 @@ class MoneyDocument(models.Model):
     destination_amount = models.DecimalField("Сумма зачисления", max_digits=18, decimal_places=2, null=True, blank=True)
     rate = models.DecimalField("Курс", max_digits=30, decimal_places=12, null=True, blank=True)
     external_reference = models.CharField("Внешний номер", max_length=80, blank=True)
+    payment_method = models.CharField(
+        "Способ оплаты", max_length=12, choices=PaymentMethod.choices, blank=True, default=""
+    )
+    counterparty = models.CharField("Кому / от кого", max_length=200, blank=True)
 
     class Meta:
         db_table = "money_document"
@@ -404,3 +416,49 @@ class Allocation(LedgerRow):
             raise ValidationError("Зачёт только внутри одного контрагента.")
         if self.we_owe_id and self.they_owe_id and self.we_owe.lane != self.they_owe.lane:
             raise ValidationError("Зачёт не смешивает долг поставщику и долг покупателя.")
+
+
+class BankLine(models.Model):
+    """One line of a bank statement loaded from the bank's 1C exchange file.
+
+    A line is posted as a money document, matched with one already in the books, or skipped.
+    Loading the same file twice does not add the lines again.
+    """
+
+    class Direction(models.TextChoices):
+        IN = "IN", "Поступление"
+        OUT = "OUT", "Списание"
+
+    class Status(models.TextChoices):
+        NEW = "NEW", "Новая"
+        POSTED = "POSTED", "Проведена"
+        MATCHED = "MATCHED", "Уже в учёте"
+        SKIPPED = "SKIPPED", "Пропущена"
+
+    account = models.ForeignKey(MoneyAccount, on_delete=models.PROTECT, related_name="bank_lines", verbose_name="Счёт")
+    date = models.DateField("Дата")
+    number = models.CharField("Номер документа", max_length=40, blank=True)
+    direction = models.CharField("Направление", max_length=3, choices=Direction.choices)
+    amount = models.DecimalField("Сумма", max_digits=18, decimal_places=2)
+    counterparty = models.CharField("Контрагент", max_length=200, blank=True)
+    counterparty_inn = models.CharField("ИНН контрагента", max_length=20, blank=True)
+    purpose = models.TextField("Назначение платежа", blank=True)
+    status = models.CharField("Состояние", max_length=8, choices=Status.choices, default=Status.NEW)
+    money = models.ForeignKey(
+        MoneyDocument, null=True, blank=True, on_delete=models.SET_NULL, related_name="bank_lines", verbose_name="Документ"
+    )
+    source_file = models.CharField("Файл", max_length=200, blank=True)
+    loaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "bank_line"
+        ordering = ["-date", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["account", "date", "number", "direction", "amount"], name="bank_line_once"),
+            models.CheckConstraint(condition=Q(amount__gt=0), name="bank_line_amount"),
+        ]
+        verbose_name = "Строка выписки"
+        verbose_name_plural = "Строки выписки"
+
+    def __str__(self):
+        return f"{self.date:%d.%m.%Y} {self.get_direction_display()} {self.amount}"

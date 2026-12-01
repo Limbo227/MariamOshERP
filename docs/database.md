@@ -44,7 +44,12 @@ erDiagram
     open_item }o--o| purchase_order : about
     allocation }o--|| open_item : debt
     allocation }o--|| open_item : credit
+    money_account ||--o{ bank_line : statement
+    bank_line }o--o| money_document : posted_as
+    money_document }o--o| expense_category : article
 ```
+
+`bank_line` — строка загруженной выписки банка (формат 1С). Одна строка хранится один раз: счёт, дата, номер, направление и сумма уникальны. Состояние: новая, проведена, уже в учёте, пропущена. `money_document.payment_method` — наличными, QR или перевод; `money_document.counterparty` — кому или от кого, если это не контрагент из справочника.
 
 Тип номенклатуры хранится в `product_category` (имя таблицы старое). Поле `product_category.kind` — как учитываются товары типа; `product.kind` всегда равен ему, `warehouse.kind` следует за типом склада.
 
