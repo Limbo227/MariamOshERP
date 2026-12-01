@@ -1,0 +1,47 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Подотчёт — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Финансы / Подотчёт{% endblock %}
+{% block heading %}Подотчётные суммы{% endblock %}
+{% block content %}
+  {% include "ui/_finance_tabs.html" %}
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <p class="max-w-2xl text-sm text-slate-600">Деньги, выданные сотрудникам на расходы (таможня, ГСМ, хозяйственные). Сотрудник отчитывается чеками — расход по статье — или возвращает остаток в кассу.</p>
+    <div class="flex flex-wrap gap-2">
+      <a class="btn-primary" href="{% url 'accountable_issue' %}">{% icon "plus" "h-4 w-4" %}Выдать под отчёт</a>
+      <a class="btn-ghost" href="{% url 'accountable_report' %}">Отчёт по расходу</a>
+      <a class="btn-ghost" href="{% url 'accountable_return' %}">Возврат</a>
+    </div>
+  </div>
+  {% if totals %}
+    <div class="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {% for row in totals %}<div class="card p-4"><span class="text-sm text-slate-500">{{ row.party.name }}</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ row.left|money }} <span class="text-sm font-normal text-slate-500">{{ row.currency }}</span></p></div>{% endfor %}
+    </div>
+  {% endif %}
+  <div class="card overflow-x-auto">
+    <table class="data-table">
+      <thead><tr><th>Дата</th><th>Документ</th><th>Сотрудник</th><th>На что</th><th class="text-right">Выдано</th><th class="text-right">Не отчитался</th><th><span class="sr-only">Действия</span></th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr data-href="{% url 'money_detail' row.item.document.money.pk %}">
+            <td class="whitespace-nowrap">{{ row.item.effective_date|date:"d.m.Y" }}</td>
+            <td class="whitespace-nowrap"><a class="font-medium text-accent-ink underline" href="{% url 'money_detail' row.item.document.money.pk %}">{{ row.item.document.number }}</a></td>
+            <td>{{ row.item.party.name }}</td>
+            <td class="max-w-sm text-slate-600">{{ row.item.document.note|default:"—"|truncatechars:80 }}</td>
+            <td class="text-right tabular-nums">{{ row.item.amount|money }} {{ row.item.currency }}</td>
+            <td class="text-right font-semibold tabular-nums">{{ row.left|money }}</td>
+            <td class="text-right">
+              {% url 'accountable_report' as report_url %}{% url 'accountable_return' as return_url %}
+              <div class="flex justify-end gap-2">
+                <a class="btn-ghost" href="{{ report_url }}?advance={{ row.item.pk }}">Отчёт</a>
+                <a class="btn-ghost" href="{{ return_url }}?party={{ row.item.party_id }}">Возврат</a>
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="px-3 py-10 text-center text-slate-500">Все отчитались — подотчётных сумм нет.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

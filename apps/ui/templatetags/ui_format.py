@@ -107,11 +107,16 @@ SECTIONS = {
         "money_delete",
         "bank_list",
         "cash_list",
+        "cash_book",
+        "accountable_list",
+        "accountable_issue",
+        "accountable_report",
+        "accountable_return",
     },
     "stock": {"stock_list", "move_list"},
     "reports": {"report_procurement", "report_shipments", "report_suppliers", "report_money"},
     "production": {"production_list", "production_create", "production_detail", "production_delete"},
-    "sales": {"sale_list", "sale_create", "sale_detail", "sale_print", "sale_delete", "sale_customer"},
+    "sales": {"sale_list", "sale_create", "sale_detail", "sale_print", "sale_delete", "sale_customer", "customer_debts"},
 }
 
 

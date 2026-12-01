@@ -190,33 +190,39 @@ class ShipmentExpenseForm(StyledForm):
 
 
 class ExpenseForm(StyledForm):
-    operation = forms.ModelChoiceField(label="Расход", queryset=CashOperation.objects.none())
-    account = forms.ModelChoiceField(label="Счёт оплаты", queryset=MoneyAccount.objects.none())
+    """A cash or bank expense by article (статья). A delivery can be named, then it counts for that delivery."""
+
+    article = forms.ModelChoiceField(label="Статья расхода", queryset=ExpenseCategory.objects.none())
+    account = forms.ModelChoiceField(label="Откуда: касса или банк", queryset=MoneyAccount.objects.none())
     amount = money_field("Сумма")
     effective_date = date_field("Дата")
-    order = forms.ModelChoiceField(label="Закупка", queryset=PurchaseOrder.objects.none(), required=False)
-    shipment = forms.ModelChoiceField(label="Вагон", queryset=Shipment.objects.none(), required=False)
-    note = forms.CharField(label="Комментарий", required=False, widget=forms.Textarea)
+    counterparty = forms.CharField(label="Кому", required=False, max_length=200)
+    shipment = forms.ModelChoiceField(label="Поставка пшеницы", queryset=Shipment.objects.none(), required=False)
+    order = forms.ModelChoiceField(label="Спецификация или заказ", queryset=PurchaseOrder.objects.none(), required=False)
+    note = forms.CharField(label="Основание", required=False, widget=forms.Textarea)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["operation"].queryset = CashOperation.objects.filter(
-            effect=CashOperation.Effect.PAY_EXPENSE, active=True
-        )
-        self.fields["account"].queryset = MoneyAccount.objects.filter(active=True).order_by("name")
-        self.fields["account"].label_from_instance = lambda account: f"{account.name} — {account.currency}"
-        self.fields["order"].queryset = PurchaseOrder.objects.select_related("document", "supplier").order_by(
-            "-document__effective_date"
-        )
-        self.fields["order"].label_from_instance = lambda order: f"{order.document.number} — {order.supplier.name}"
-        self.fields["order"].empty_label = "Без закупки"
+        self.fields["article"].queryset = ExpenseCategory.objects.filter(active=True).order_by("name")
+        self.fields["article"].help_text = "Список статей — Справочники → Статьи расходов. Его можно пополнять."
+        self.fields["account"].queryset = MoneyAccount.objects.filter(active=True).order_by("kind", "name")
+        self.fields["account"].label_from_instance = _transfer_label
+        self.fields["counterparty"].widget.attrs["placeholder"] = "Например: бригада грузчиков, АЗС, ЗАО «Келечек»"
         self.fields["shipment"].queryset = (
             Shipment.objects.select_related("order__document", "order__contract")
             .prefetch_related("wagons")
-            .order_by("-departure_date")
+            .order_by("-pk")
         )
         self.fields["shipment"].label_from_instance = _shipment_label
-        self.fields["shipment"].empty_label = "Без вагона"
+        self.fields["shipment"].empty_label = "Не относится к поставке"
+        self.fields["shipment"].help_text = "Разгрузка, ЖД тариф, таможня по поставке — укажите её, расход войдёт в стоимость поставки."
+        self.fields["order"].queryset = PurchaseOrder.objects.select_related("document", "supplier", "contract").order_by(
+            "-document__effective_date"
+        )
+        self.fields["order"].label_from_instance = lambda order: (
+            f"{order.contract.number} / спец. {order.specification_number}" if order.contract_id else order.document.number
+        )
+        self.fields["order"].empty_label = "Не относится к закупке"
 
 
 def _balances():
@@ -444,7 +450,16 @@ def payment_create(request):
 
 @erp_page
 def transfer_create(request):
-    form = TransferForm(request.POST or None)
+    initial = {}
+    if (request.GET.get("account") or "").isdigit():
+        source = MoneyAccount.objects.filter(pk=request.GET["account"]).first()
+        if source is not None:
+            initial["account"] = source.pk
+            other = MoneyAccount.Kind.BANK if source.kind == MoneyAccount.Kind.CASH else MoneyAccount.Kind.CASH
+            target = MoneyAccount.objects.filter(active=True, kind=other, currency=source.currency).order_by("pk").first()
+            if target is not None:
+                initial["counter_account"] = target.pk
+    form = TransferForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         operation = CashOperation.objects.filter(
@@ -523,28 +538,52 @@ def convert_create(request):
     return render(request, "ui/convert_form.html", {"form": form, "preview": preview})
 
 
+def _expense_operation():
+    operation = CashOperation.objects.filter(code="expense", active=True).first()
+    if operation is None:
+        raise ValidationError("Операция «Расход по статье» не настроена. Выполните миграции.")
+    return operation
+
+
 @erp_page
 def expense_create(request):
-    form = ExpenseForm(request.POST or None)
+    initial = {}
+    shipment_id = request.GET.get("shipment", "")
+    if shipment_id.isdigit():
+        initial["shipment"] = int(shipment_id)
+    account_id = request.GET.get("account", "")
+    if account_id.isdigit():
+        initial["account"] = int(account_id)
+    else:
+        cash = MoneyAccount.objects.filter(active=True, kind=MoneyAccount.Kind.CASH).order_by("pk").first()
+        if cash is not None:
+            initial["account"] = cash.pk
+    form = ExpenseForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
             money = record_money(
-                operation=data["operation"],
+                operation=_expense_operation(),
                 account=data["account"],
                 amount=data["amount"],
                 effective_date=data["effective_date"],
+                expense_category=data["article"],
                 order=data.get("order"),
                 shipment=data.get("shipment"),
+                counterparty=data.get("counterparty") or "",
                 note=data.get("note") or "",
                 actor=request.user,
             )
         except ValidationError as exc:
             form.add_error(None, error_text(exc))
         else:
-            messages.success(request, f"Расход {money.document.number} проведён.")
-            return redirect("money_detail", money.pk)
+            messages.success(request, f"Расход {money.document.number} проведён: {money.expense_category.name}, {format_money(money.amount)} {money.account.currency}.")
+            return redirect(_back_to_book(money.account))
     return render(request, "ui/expense_form.html", {"form": form})
+
+
+def _back_to_book(account):
+    return f"{reverse('cash_book')}?account={account.pk}"
 
 
 # Each kind of money document opens in the form it is made with.
@@ -576,7 +615,14 @@ def _money_initial(money):
             PaymentMethod.CASH if money.account.kind == MoneyAccount.Kind.CASH else PaymentMethod.TRANSFER
         )
     elif effect == CashOperation.Effect.PAY_EXPENSE:
-        initial.update({"operation": money.operation_id, "order": money.order_id, "shipment": money.shipment_id})
+        initial.update(
+            {
+                "article": money.expense_category_id,
+                "order": money.order_id,
+                "shipment": money.shipment_id,
+                "counterparty": money.counterparty,
+            }
+        )
     elif effect == CashOperation.Effect.SHIPMENT_EXPENSE:
         initial.update({"category": money.expense_category_id, "order": money.order_id, "shipment": money.shipment_id})
     elif effect in (CashOperation.Effect.TRANSFER, CashOperation.Effect.CONVERT):
@@ -667,7 +713,12 @@ def money_detail(request, pk):
                     values["party"] = data["party"]
                     values["payment_method"] = data["payment_method"]
                 elif effect == CashOperation.Effect.PAY_EXPENSE:
-                    values.update(operation=data["operation"], order=data.get("order"), shipment=data.get("shipment"))
+                    values.update(
+                        expense_category=data["article"],
+                        order=data.get("order"),
+                        shipment=data.get("shipment"),
+                        counterparty=data.get("counterparty") or "",
+                    )
                 elif effect == CashOperation.Effect.SHIPMENT_EXPENSE:
                     values.update(
                         expense_category=data["category"], order=data.get("order"), shipment=data.get("shipment")

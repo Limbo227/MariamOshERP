@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from apps.core.models import Organization, Party, User
 from apps.core.services import record_opening
-from apps.finance.models import CashOperation, MoneyAccount, OpenItem
+from apps.finance.models import ExpenseCategory, MoneyAccount, OpenItem
 from apps.finance.queries import money_balance, party_amount
 from apps.inventory.models import Product, ProductCategory, StockMove
 from apps.procurement.models import PurchaseContract, PurchaseOrder, RailwayStation, Shipment
@@ -315,12 +315,12 @@ def test_workplace_covers_reference_buying_receipt_and_money(boss_client):
             "note": "",
         },
     )
-    customs = CashOperation.objects.get(code="customs")
+    customs = ExpenseCategory.objects.get(code="SUPPLY")
     post_ok(
         boss_client,
         reverse("expense_create"),
         {
-            "operation": customs.pk,
+            "article": customs.pk,
             "account": rub_cash.pk,
             "amount": "100",
             "effective_date": "2026-11-04",
