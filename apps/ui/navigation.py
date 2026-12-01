@@ -34,6 +34,12 @@ SECTIONS = [
         "create": [("production_create", "Выпуск за день")],
     },
     {
+        "key": "lab",
+        "label": "Лаборатория",
+        "icon": "flask",
+        "items": [("lab_wagons", "Анализы вагонов"), ("lab_flour", "Контроль муки")],
+    },
+    {
         "key": "sales",
         "label": "Продажи",
         "icon": "cart",

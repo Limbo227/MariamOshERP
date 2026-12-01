@@ -1,0 +1,58 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Контроль муки — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Лаборатория / Контроль муки{% endblock %}
+{% block heading %}Контроль качества муки{% endblock %}
+{% block content %}
+  {% include "ui/_lab_tabs.html" %}
+  <p class="mb-4 max-w-3xl text-sm text-slate-600">Пробы в течение смены. Лаборант вносит замеры, технолог пишет решение, если есть отклонение. Только наблюдение — выпуск и продажу не блокирует.</p>
+  <div class="mb-4 grid gap-3 sm:grid-cols-2">
+    <div class="card p-4"><span class="text-sm text-slate-500">Проб за {{ day|date:"d.m.Y" }}</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ rows|length }}</p></div>
+    <div class="card p-4"><span class="text-sm text-slate-500">Отклонения</span><p class="mt-1 text-xl font-semibold tabular-nums {% if deviations %}text-red-700{% endif %}">{{ deviations|length }}</p>{% for row in deviations %}<span class="block text-xs text-slate-500">{{ row.check.get_grade_display }} {{ row.check.checked_at|time:"H:i" }}</span>{% endfor %}</div>
+  </div>
+  <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+    <div class="space-y-4">
+      <div class="card overflow-x-auto">
+        <div class="flex items-center justify-between gap-3 p-3">
+          <h2 class="text-base font-semibold">Пробы</h2>
+          <form method="get" class="flex items-center gap-2">
+            <input type="date" name="day" value="{{ day|date:'Y-m-d' }}" class="field-input w-44" onchange="this.form.submit()">
+          </form>
+        </div>
+        <table class="data-table">
+          <thead><tr><th>Время</th><th>Сорт</th>{% for column in columns %}<th class="text-right">{{ column.name }}<span class="block text-xs font-normal text-slate-500">{{ column.unit }}</span></th>{% endfor %}<th>Оценка</th><th>Решение технолога</th><th><span class="sr-only">Действия</span></th></tr></thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <td class="whitespace-nowrap font-semibold">{{ row.check.checked_at|time:"H:i" }}</td>
+                <td><span class="badge">{{ row.check.get_grade_display }}</span></td>
+                {% for cell in row.cells %}<td class="text-right tabular-nums {% if cell.mark %}bg-red-50 font-semibold text-red-700{% endif %}">{% if cell.value is not None %}{{ cell.value|decimals:cell.places }}{% else %}—{% endif %}</td>{% endfor %}
+                <td><span class="badge badge-{{ row.status.kind }}">{{ row.status.label }}</span></td>
+                <td class="max-w-xs text-sm text-slate-600">{{ row.check.decision|default:"—" }}</td>
+                <td class="text-right"><a class="btn-ghost" href="?day={{ day|date:'Y-m-d' }}&edit={{ row.check.pk }}">Изменить</a></td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="{{ columns|length|add:5 }}" class="px-3 py-10 text-center text-slate-500">Проб за этот день нет.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="card overflow-x-auto">
+        <h2 class="p-3 text-base font-semibold">Нормы лаборатории</h2>
+        <table class="data-table">
+          <thead><tr><th>Сорт</th>{% for column in columns %}<th class="text-right">{{ column.name }}</th>{% endfor %}</tr></thead>
+          <tbody>{% for norm in norms %}<tr><td><span class="badge">{{ norm.grade }}</span></td>{% for cell in norm.cells %}<td class="text-right tabular-nums">{{ cell.norm }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        </table>
+      </div>
+    </div>
+    <form method="post" class="card h-fit space-y-4 p-5">
+      {% csrf_token %}
+      <h2 class="text-base font-semibold">{% if editing %}Проба {{ editing.checked_at|time:"H:i" }}{% else %}Новая проба{% endif %}</h2>
+      {% include "ui/_form_fields.html" %}
+      <div class="flex flex-wrap gap-2">
+        <button class="btn-primary">{% icon "check" "h-4 w-4" %}Сохранить пробу</button>
+        {% if editing %}<a class="btn-ghost" href="?day={{ day|date:'Y-m-d' }}">Отмена</a>{% endif %}
+      </div>
+    </form>
+  </div>
+{% endblock %}

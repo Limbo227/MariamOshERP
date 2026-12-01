@@ -18,6 +18,7 @@ INSTALLED_APPS = [
     "apps.sales",
     "apps.finance",
     "apps.production",
+    "apps.quality",
     "apps.ui",
     "django.contrib.admin",
     "django.contrib.auth",

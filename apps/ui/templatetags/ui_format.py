@@ -46,6 +46,16 @@ def friendly_list(errors):
 
 
 @register.filter
+def decimals(value, places=1):
+    """13.40 with 1 place -> «13,4». Lab values are shown with the precision of their indicator."""
+    if value is None or value == "":
+        return "—"
+    from decimal import Decimal
+
+    return f"{Decimal(value):.{int(places)}f}".replace(".", ",")
+
+
+@register.filter
 def pct(value):
     """74.5 -> «74,5%». Empty when the order has no planned quantity."""
     if value is None or value == "":
@@ -117,6 +127,7 @@ SECTIONS = {
     "stock": {"stock_list", "move_list"},
     "reports": {"report_procurement", "report_shipments", "report_suppliers", "report_money"},
     "production": {"production_list", "production_create", "production_detail", "production_delete"},
+    "lab": {"lab_wagons", "lab_wagon", "lab_passport", "lab_flour"},
     "sales": {"sale_list", "sale_create", "sale_detail", "sale_print", "sale_delete", "sale_customer", "customer_debts"},
 }
 
@@ -181,6 +192,7 @@ _ICONS = {
     "wallet": '<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 7l11-3v3M16 13.5h.01"/>',
     "stack": '<path d="M12 3 3 7.5l9 4.5 9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/>',
     "chart": '<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>',
+    "flask": '<path d="M9 3h6M10 3v6l-5.6 9.6A1.6 1.6 0 0 0 5.8 21h12.4a1.6 1.6 0 0 0 1.4-2.4L14 9V3M7.5 15h9"/>',
     "book": '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5zM4 19.5A1.5 1.5 0 0 0 5.5 21H20"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "x": '<path d="M6 6l12 12M18 6 6 18"/>',

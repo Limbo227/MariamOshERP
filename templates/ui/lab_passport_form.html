@@ -1,0 +1,18 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Паспорт качества — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Лаборатория / Паспорт качества{% endblock %}
+{% block heading %}Паспорт качества поставки №{{ shipment.pk }}{% endblock %}
+{% block content %}
+  {% include "ui/_lab_tabs.html" %}
+  <p class="mb-4 max-w-2xl text-sm text-slate-600"><a class="underline" href="{% url 'shipment_detail' shipment.pk %}">Поставка №{{ shipment.pk }}</a> · {{ shipment.order.supplier.name }} · {{ wheat }}. Показатели из паспорта поставщика. Анализ каждого вагона сравнивается с ними.</p>
+  <form method="post" class="card max-w-xl space-y-4 p-5">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    {% include "ui/_form_fields.html" %}
+    <div class="flex flex-wrap gap-2">
+      <button class="btn-primary">{% icon "check" "h-4 w-4" %}Сохранить паспорт</button>
+      <a class="btn-ghost" href="{{ next|default:'/lab/' }}">Отмена</a>
+    </div>
+  </form>
+{% endblock %}

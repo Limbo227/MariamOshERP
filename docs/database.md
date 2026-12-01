@@ -47,9 +47,13 @@ erDiagram
     money_account ||--o{ bank_line : statement
     bank_line }o--o| money_document : posted_as
     money_document }o--o| expense_category : article
+    shipment ||--o| quality_shipment_passport : passport
+    shipment ||--o{ quality_wagon_analysis : "analysis by wagon number"
 ```
 
 `bank_line` — строка загруженной выписки банка (формат 1С). Одна строка хранится один раз: счёт, дата, номер, направление и сумма уникальны. Состояние: новая, проведена, уже в учёте, пропущена. `money_document.payment_method` — наличными, QR или перевод; `money_document.counterparty` — кому или от кого, если это не контрагент из справочника.
+
+`quality_*` — лаборатория: паспорт поставки, анализ вагона (по номеру вагона, а не по строке `shipment_wagon`, чтобы переписанный список вагонов не терял анализы), пробы муки `quality_flour_check`. Эти таблицы не влияют на склад, деньги и долг.
 
 Тип номенклатуры хранится в `product_category` (имя таблицы старое). Поле `product_category.kind` — как учитываются товары типа; `product.kind` всегда равен ему, `warehouse.kind` следует за типом склада.
 

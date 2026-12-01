@@ -26,6 +26,7 @@ from apps.procurement.services import (
     remove_shipment,
     unpost_shipment,
 )
+from apps.quality.services import wagon_states
 from apps.ui.fields import LooseDecimalField, StyledForm, date_field, qty_field
 from apps.ui.figures import fill_percent, order_figures
 from apps.ui.formatting import format_money, format_qty, unit_label
@@ -385,6 +386,9 @@ def _shipment_page(request, shipment, *, wagon_rows=None, wagon_error="", form=N
             {"wagon_number": w.wagon_number, "waybill": w.waybill, "weight_kg": format_qty(w.weight_kg)}
             for w in shipment.wagons.all()
         ]
+    states = wagon_states(shipment)
+    for row in wagon_rows:
+        row["lab"] = states.get((row.get("wagon_number") or "").strip())
     blank = max(shipment.wagon_count - len(wagon_rows), 1 if wagon_rows else 2)
     posted = shipment.status == Shipment.Status.POSTED
     menu = [{"label": "Спецификация", "url": reverse("purchase_detail", args=[order.pk])}]
