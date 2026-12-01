@@ -67,5 +67,6 @@
         <tfoot><tr class="font-semibold"><td></td><td>Итого</td><td class="text-right tabular-nums">{{ income|money }}</td><td class="text-right tabular-nums">{{ spent|money }}</td><td colspan="3"></td><td class="text-right tabular-nums">{{ closing|money }}</td></tr></tfoot>
       </table>
     </div>
+    {% if account.kind == "BANK" %}<p class="mt-3 text-sm text-slate-600">Движения по банку удобнее вносить из выписки: <a class="underline" href="{% url 'bank_statements' %}?account={{ account.pk }}">Выписки банка</a>.</p>{% endif %}
   {% endif %}
 {% endblock %}

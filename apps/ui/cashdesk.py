@@ -1,4 +1,4 @@
-"""Касса и банк: кассовая книга, подотчёт, долги покупателей."""
+"""Касса и банк: кассовая книга, подотчёт, долги покупателей, выписки банка."""
 
 from datetime import date, timedelta
 from decimal import Decimal
@@ -7,12 +7,14 @@ from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db.models import Max, Sum
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from apps.core.models import Currency, Document, Party
 from apps.finance.models import (
+    BankLine,
     CashOperation,
     ExpenseCategory,
     MoneyAccount,
@@ -22,11 +24,19 @@ from apps.finance.models import (
 )
 from apps.finance.queries import item_remaining, party_amount
 from apps.finance.services import recognize_accountable, record_money
+from apps.finance.statements import (
+    choices_for,
+    load_statement,
+    post_line,
+    reopen_line,
+    skip_line,
+    suggest,
+)
 from apps.procurement.models import Shipment
 from apps.sales.models import Sale
 from apps.ui.fields import StyledForm, date_field, money_field
 from apps.ui.formatting import format_money
-from apps.ui.http import erp_page, error_text
+from apps.ui.http import erp_page, error_text, pager
 
 
 def _day(value, fallback):
@@ -360,4 +370,174 @@ def customer_debts(request):
             "advance": sum((row["advance"] for row in rows), Decimal("0")),
         },
     )
+
+
+# ---------- Выписки банка ----------
+
+
+class StatementUploadForm(StyledForm):
+    account = forms.ModelChoiceField(label="Счёт в банке", queryset=MoneyAccount.objects.none())
+    file = forms.FileField(label="Файл выписки (.txt, формат 1С)")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["account"].queryset = MoneyAccount.objects.filter(active=True, kind=MoneyAccount.Kind.BANK).order_by(
+            "currency", "name"
+        )
+        self.fields["account"].label_from_instance = lambda a: f"{a.name} — {a.currency}"
+        self.fields["file"].widget.attrs["class"] = "mt-1 block text-sm"
+        self.fields["file"].widget.attrs["accept"] = ".txt"
+
+
+def _guess_account(name, accounts):
+    lowered = (name or "").lower()
+    for marks, currency in ((("руб", "rub"), "RUB"), (("тенге", "kzt"), "KZT"), (("долл", "usd"), "USD"), (("сом", "kgs"), "KGS")):
+        if any(mark in lowered for mark in marks):
+            return next((a for a in accounts if a.currency == currency), None)
+    return None
+
+
+@erp_page
+def bank_statements(request):
+    banks = list(MoneyAccount.objects.filter(active=True, kind=MoneyAccount.Kind.BANK).order_by("currency", "name"))
+    upload = StatementUploadForm(request.POST or None, request.FILES or None)
+    if request.method == "POST":
+        if upload.is_valid():
+            account = upload.cleaned_data["account"]
+            source = upload.cleaned_data["file"]
+            guessed = _guess_account(source.name, banks)
+            if guessed is not None and guessed.pk != account.pk and request.POST.get("confirm") != "1":
+                messages.error(
+                    request,
+                    f"Имя файла «{source.name}» похоже на счёт {guessed.name}, а выбран {account.name}. "
+                    "Проверьте счёт и загрузите ещё раз.",
+                )
+                return redirect(f"{reverse('bank_statements')}?account={account.pk}")
+            try:
+                added, known, matched = load_statement(account=account, raw=source.read(), filename=source.name)
+            except ValidationError as exc:
+                messages.error(request, error_text(exc))
+            else:
+                messages.success(
+                    request,
+                    f"Выписка загружена: новых строк {added}, из них уже в учёте {matched}. "
+                    f"Строк, загруженных раньше: {known}.",
+                )
+            return redirect(f"{reverse('bank_statements')}?account={account.pk}")
+    chosen = request.GET.get("account", "")
+    account = next((a for a in banks if str(a.pk) == chosen), banks[0] if banks else None)
+    status = request.GET.get("status") or BankLine.Status.NEW
+    lines = BankLine.objects.none()
+    counts = {}
+    if account is not None:
+        base = BankLine.objects.filter(account=account)
+        counts = {value: base.filter(status=value).count() for value in BankLine.Status.values}
+        lines = base.filter(status=status).select_related("account", "money__document").order_by("date", "pk")
+    page, query = pager(request, lines, per_page=50)
+    customers = list(Party.objects.filter(is_customer=True, active=True).order_by("name"))
+    suppliers = list(Party.objects.filter(is_supplier=True, active=True).order_by("name"))
+    articles = list(ExpenseCategory.objects.filter(active=True).order_by("name"))
+    all_accounts = _accounts()
+    rows = []
+    for line in page:
+        chosen_value, reason = suggest(line) if line.status == BankLine.Status.NEW else ("", "")
+        rows.append(
+            {
+                "line": line,
+                "suggested": chosen_value,
+                "reason": reason,
+                "groups": choices_for(
+                    line, customers=customers, suppliers=suppliers, articles=articles, accounts=all_accounts
+                )
+                if line.status == BankLine.Status.NEW
+                else [],
+            }
+        )
+    totals = {}
+    if account is not None:
+        sums = BankLine.objects.filter(account=account).values("direction").annotate(total=Sum("amount"))
+        totals = {row["direction"]: row["total"] for row in sums}
+    return render(
+        request,
+        "ui/bank_statements.html",
+        {
+            "upload": upload,
+            "banks": banks,
+            "account": account,
+            "status": status,
+            "status_tabs": [
+                {"value": value, "label": label, "count": counts.get(value, 0)} for value, label in BankLine.Status.choices
+            ],
+            "rows": rows,
+            "page": page,
+            "query": query,
+            "totals": totals,
+        },
+    )
+
+
+def _back(line):
+    return f"{reverse('bank_statements')}?account={line.account_id}&status={BankLine.Status.NEW}"
+
+
+@erp_page
+@require_POST
+def bank_line_post(request, pk):
+    line = get_object_or_404(BankLine, pk=pk)
+    try:
+        post_line(line, request.POST.get("choice") or "", actor=request.user)
+    except ValidationError as exc:
+        messages.error(request, f"Строка {line.date:%d.%m.%Y} на {format_money(line.amount)}: {error_text(exc)}")
+    else:
+        messages.success(request, f"Строка {line.date:%d.%m.%Y} на {format_money(line.amount)} проведена.")
+    return redirect(_back(line))
+
+
+@erp_page
+@require_POST
+def bank_line_skip(request, pk):
+    line = get_object_or_404(BankLine, pk=pk)
+    try:
+        skip_line(line, actor=request.user)
+    except ValidationError as exc:
+        messages.error(request, error_text(exc))
+    return redirect(_back(line))
+
+
+@erp_page
+@require_POST
+def bank_line_reopen(request, pk):
+    line = get_object_or_404(BankLine, pk=pk)
+    try:
+        reopen_line(line)
+    except ValidationError as exc:
+        messages.error(request, error_text(exc))
+    return redirect(_back(line))
+
+
+@erp_page
+@require_POST
+def bank_post_suggested(request):
+    account = get_object_or_404(MoneyAccount, pk=request.POST.get("account") or 0)
+    posted = failed = 0
+    problems = []
+    for line in BankLine.objects.filter(account=account, status=BankLine.Status.NEW).order_by("date", "pk"):
+        choice, _reason = suggest(line)
+        if not choice:
+            continue
+        try:
+            post_line(line, choice, actor=request.user)
+        except ValidationError as exc:
+            failed += 1
+            if len(problems) < 3:
+                problems.append(f"{line.date:%d.%m} {format_money(line.amount)}: {error_text(exc)}")
+        else:
+            posted += 1
+    text = f"Проведено распознанных строк: {posted}."
+    if failed:
+        text += f" Не прошли: {failed} — " + "; ".join(problems)
+    messages.success(request, text) if not failed else messages.warning(request, text)
+    return redirect(f"{reverse('bank_statements')}?account={account.pk}")
+
+
 

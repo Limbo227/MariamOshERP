@@ -46,6 +46,7 @@ SECTIONS = [
         "icon": "wallet",
         "items": [
             ("cash_book", "Кассовая книга"),
+            ("bank_statements", "Выписки банка"),
             ("accountable_list", "Подотчёт"),
             ("finance_home", "Журнал денег"),
             ("cash_list", "Кассы"),

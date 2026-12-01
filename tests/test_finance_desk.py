@@ -1,4 +1,4 @@
-"""Касса и банк: расход по статье, кассовая книга, подотчёт, оплата покупателя."""
+"""Касса и банк: расход по статье, кассовая книга, подотчёт, оплата покупателя, выписка банка."""
 
 from datetime import date
 from decimal import Decimal
@@ -10,6 +10,7 @@ from django.urls import reverse
 from apps.core.models import Organization, Party, User
 from apps.core.services import record_opening
 from apps.finance.models import (
+    BankLine,
     CashOperation,
     ExpenseCategory,
     MoneyAccount,
@@ -17,6 +18,7 @@ from apps.finance.models import (
     PaymentMethod,
 )
 from apps.finance.queries import money_balance, party_amount
+from apps.finance.statements import load_statement, parse, post_line, suggest
 from apps.ui.access import ensure_boss_group
 
 pytestmark = pytest.mark.django_db
@@ -125,6 +127,111 @@ def test_accountable_money_is_issued_reported_and_returned(desk):
     assert client.get(reverse("accountable_list")).context["rows"] == []
 
 
+def _statement(*documents):
+    head = [
+        "1CClientBankExchange",
+        "ВерсияФормата=1.02",
+        "Кодировка=Windows",
+        "ДатаНачала=27.11.2026",
+        "ДатаКонца=28.11.2026",
+        f"РасчСчет={OWN}",
+    ]
+    parts = []
+    for number, direction, amount, other, purpose in documents:
+        payer, payee = (other, "ОсОО Мариам-Ош") if direction == "IN" else ("ОсОО Мариам-Ош", other)
+        payer_account, payee_account = ("1240000000000001", OWN) if direction == "IN" else (OWN, "1240000000000002")
+        parts += [
+            "СекцияДокумент=Платежное поручение",
+            f"Номер={number}",
+            "Дата=28.11.2026",
+            f"Сумма={amount}",
+            f"ПлательщикСчет={payer_account}",
+            f"Плательщик1={payer}",
+            f"ПолучательСчет={payee_account}",
+            f"Получатель1={payee}",
+            f"НазначениеПлатежа={purpose}",
+            "КонецДокумента",
+        ]
+    return "\r\n".join(head + parts + ["КонецФайла"]).encode("cp1251")
+
+
+STATEMENT = _statement(
+    ("101", "IN", "300000.00", "ОсОО Нан-Ордо", "Оплата за муку по накладной"),
+    ("102", "OUT", "214600.00", "ОАО Северэлектро", "За электроэнергию за октябрь 2026"),
+    ("103", "IN", "35000.00", "Перевод от физ. лица", "Перевод по номеру телефона"),
+    ("104", "OUT", "1250.00", "Мбанк", "Комиссия за обслуживание счёта"),
+)
+
+
+def test_statement_file_is_read_with_direction_and_counterparty(desk):
+    parsed = parse(STATEMENT)
+    assert parsed["account_number"] == OWN
+    assert [(row["number"], row["direction"], row["amount"]) for row in parsed["rows"]] == [
+        ("101", "IN", Decimal("300000.00")),
+        ("102", "OUT", Decimal("214600.00")),
+        ("103", "IN", Decimal("35000.00")),
+        ("104", "OUT", Decimal("1250.00")),
+    ]
+    assert parsed["rows"][1]["counterparty"] == "ОАО Северэлектро"
+
+
+def test_statement_lines_are_loaded_once_and_recognised(desk):
+    assert load_statement(account=desk.bank, raw=STATEMENT, filename="mbank.txt") == (4, 0, 0)
+    assert load_statement(account=desk.bank, raw=STATEMENT, filename="mbank.txt") == (0, 4, 0)
+    lines = {line.number: line for line in BankLine.objects.all()}
+    assert suggest(lines["101"])[0] == f"customer:{desk.customer.pk}"
+    assert suggest(lines["102"])[0] == f"article:{desk.electricity.pk}"
+    assert suggest(lines["103"]) == ("", "")
+    assert suggest(lines["104"])[0].startswith("article:")
+
+
+def test_posting_statement_lines_makes_money_documents(desk):
+    load_statement(account=desk.bank, raw=STATEMENT)
+    lines = {line.number: line for line in BankLine.objects.all()}
+    post_line(lines["101"], f"customer:{desk.customer.pk}")
+    post_line(lines["102"], f"article:{desk.electricity.pk}")
+    receipt = MoneyDocument.objects.get(operation__code="receive-customer")
+    assert receipt.party == desk.customer and receipt.payment_method == PaymentMethod.TRANSFER
+    assert receipt.external_reference == "20261128-101"
+    expense = MoneyDocument.objects.get(operation__code="expense")
+    assert expense.expense_category == desk.electricity
+    assert money_balance(desk.bank) == Decimal("85400.00")
+    assert set(BankLine.objects.filter(status=BankLine.Status.POSTED).values_list("number", flat=True)) == {"101", "102"}
+
+
+def test_a_payment_already_in_the_books_is_matched_not_doubled(desk):
+    desk.client.post(
+        reverse("customer_receipt_create"),
+        {"party": desk.customer.pk, "account": desk.bank.pk, "payment_method": "TRANSFER", "amount": "300000", "effective_date": "2026-11-28"},
+    )
+    assert load_statement(account=desk.bank, raw=STATEMENT) == (4, 0, 1)
+    line = BankLine.objects.get(number="101")
+    assert line.status == BankLine.Status.MATCHED and line.money is not None
+
+
+def test_statement_screen_uploads_posts_recognised_and_skips(desk):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    client = desk.client
+    response = client.post(
+        reverse("bank_statements"),
+        {"account": desk.bank.pk, "file": SimpleUploadedFile("mbank-kgs.txt", STATEMENT, content_type="text/plain")},
+    )
+    assert response.status_code == 302
+    page = client.get(reverse("bank_statements"), {"account": desk.bank.pk})
+    assert page.status_code == 200
+    assert "Северэлектро" in page.content.decode()
+    client.post(reverse("bank_post_suggested"), {"account": desk.bank.pk})
+    assert BankLine.objects.filter(status=BankLine.Status.POSTED).count() == 3
+    unknown = BankLine.objects.get(number="103")
+    client.post(reverse("bank_line_skip", args=[unknown.pk]))
+    unknown.refresh_from_db()
+    assert unknown.status == BankLine.Status.SKIPPED
+    client.post(reverse("bank_line_reopen", args=[unknown.pk]))
+    unknown.refresh_from_db()
+    assert unknown.status == BankLine.Status.NEW
+
+
 def test_finance_pages_open(desk):
-    for name in ("cash_book", "accountable_list", "accountable_issue", "accountable_report", "accountable_return", "customer_debts", "expense_create", "customer_receipt_create"):
+    for name in ("cash_book", "accountable_list", "accountable_issue", "accountable_report", "accountable_return", "bank_statements", "customer_debts", "expense_create", "customer_receipt_create"):
         assert desk.client.get(reverse(name)).status_code == 200, name
