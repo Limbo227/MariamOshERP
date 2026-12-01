@@ -304,8 +304,11 @@ def test_wagon_rules_and_metadata_after_posting(mill):
         departure_station=mill["manas"],
         arrival_date=DAY,
     )
+    # Wagon details are optional: a delivery is accepted by the document weight even with one of two wagons typed.
+    assert post_shipment(incomplete).status == "POSTED"
+    duplicate = record_shipment(order=order, quantity="500", wagon_count=2, departure_station=mill["manas"], arrival_date=DAY)
     with pytest.raises(ValidationError):
-        post_shipment(incomplete)
+        declare_wagons(duplicate, [{"wagon_number": "7", "weight_kg": "250"}, {"wagon_number": "7", "weight_kg": "250"}])
     quick = record_shipment(
         order=order, quantity="1000", wagon_count=2, departure_station=mill["manas"], arrival_date=DAY
     )

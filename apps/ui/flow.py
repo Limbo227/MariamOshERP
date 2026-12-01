@@ -50,6 +50,7 @@ class ShipmentForm(StyledForm):
     departure_date = date_field("Дата отправления", required=False)
     wagon_number = forms.CharField(label="Номер вагона", required=False)
     arrival_date = date_field("Дата приёмки", required=False)
+    declaration = forms.CharField(label="Номер декларации (ГТД)", required=False, max_length=60)
     notes = forms.CharField(label="Заметка", required=False, widget=forms.Textarea)
 
     def __init__(self, *args, fixed_order=None, current=None, **kwargs):
@@ -274,6 +275,7 @@ def shipment_create(request):
                     wagon_number=data.get("wagon_number") or "",
                     arrival_date=data.get("arrival_date"),
                     notes=data.get("notes") or "",
+                    declaration=data.get("declaration") or "",
                     departure_station=data["departure_station"],
                     destination_station=data.get("destination_station"),
                     wagon_count=data["wagon_count"],
@@ -319,6 +321,7 @@ def _shipment_form(shipment, data=None):
         "departure_date": shipment.departure_date,
         "wagon_number": shipment.wagon_number,
         "arrival_date": shipment.arrival_date,
+        "declaration": shipment.declaration,
         "notes": shipment.notes,
     }
     form = ShipmentForm(data, initial=initial, current=shipment.order)
@@ -343,6 +346,7 @@ def shipment_detail(request, pk):
             departure_date=data.get("departure_date"),
             arrival_date=data.get("arrival_date"),
             notes=data.get("notes") or "",
+            declaration=data.get("declaration") or "",
             departure_station=data["departure_station"],
             destination_station=data.get("destination_station"),
         )
@@ -377,7 +381,10 @@ def _shipment_page(request, shipment, *, wagon_rows=None, wagon_error="", form=N
     lines = list(order.lines.all())
     line = lines[0] if lines else None
     if wagon_rows is None:
-        wagon_rows = [{"wagon_number": w.wagon_number, "weight_kg": format_qty(w.weight_kg)} for w in shipment.wagons.all()]
+        wagon_rows = [
+            {"wagon_number": w.wagon_number, "waybill": w.waybill, "weight_kg": format_qty(w.weight_kg)}
+            for w in shipment.wagons.all()
+        ]
     blank = max(shipment.wagon_count - len(wagon_rows), 1 if wagon_rows else 2)
     posted = shipment.status == Shipment.Status.POSTED
     menu = [{"label": "Спецификация", "url": reverse("purchase_detail", args=[order.pk])}]
@@ -425,18 +432,19 @@ def shipment_wagons(request, pk):
     shipment = get_object_or_404(_shipment_qs(), pk=pk)
     numbers = request.POST.getlist("wagon_number")
     weights = request.POST.getlist("weight_kg")
+    waybills = request.POST.getlist("waybill") or [""] * len(numbers)
     typed = [
-        {"wagon_number": number, "weight_kg": weight}
-        for number, weight in zip(numbers, weights)
+        {"wagon_number": number, "waybill": waybill, "weight_kg": weight}
+        for number, waybill, weight in zip(numbers, waybills, weights)
         if (number or "").strip() or str(weight or "").strip()
     ]
     wagons = []
     weight_field = LooseDecimalField(max_digits=18, decimal_places=3, min_value=Decimal("0.001"))
     try:
-        for number, weight in zip(numbers, weights):
+        for number, waybill, weight in zip(numbers, waybills, weights):
             if not (number or "").strip() and not str(weight or "").strip():
                 continue
-            wagons.append({"wagon_number": number, "weight_kg": weight_field.clean(weight)})
+            wagons.append({"wagon_number": number, "waybill": waybill, "weight_kg": weight_field.clean(weight)})
         if not wagons:
             raise ValidationError("Укажите номер вагона и вес.")
         declare_wagons(

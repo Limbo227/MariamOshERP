@@ -299,6 +299,7 @@ def _shipment_values(shipment):
         "arrival_date": shipment.arrival_date,
         "station": None if station is None else station.name,
         "destination": None if shipment.destination_station_id is None else shipment.destination_station.name,
+        "declaration": shipment.declaration,
         "currency": order.currency,
     }
 
@@ -316,6 +317,7 @@ def record_shipment(
     wagon_count=None,
     actor=None,
     destination_station=None,
+    declaration="",
 ):
     quantity = q_qty(quantity)
     if quantity <= 0:
@@ -334,6 +336,7 @@ def record_shipment(
         departure_date=departure_date,
         arrival_date=arrival_date,
         notes=notes or "",
+        declaration=(declaration or "").strip(),
         wagon_count=count,
         status=Shipment.State.DRAFT,
     )
@@ -367,6 +370,7 @@ def update_shipment(
     wagon_count=None,
     order=None,
     actor=None,
+    declaration=None,
 ):
     current = (
         Shipment.objects.select_for_update(of=("self",))
@@ -400,6 +404,8 @@ def update_shipment(
         current.arrival_date = arrival_date
     if notes is not None:
         current.notes = notes
+    if declaration is not None:
+        current.declaration = declaration.strip()
     if order is not None and current.status == Shipment.State.DRAFT:
         _open_for_shipments(order)
         current.order = order
@@ -436,7 +442,7 @@ def _prepare_wagons(rows):
         if number in seen:
             raise ValidationError(f"Номер вагона {number} повторяется в поставке.")
         seen.add(number)
-        prepared.append((number, weight))
+        prepared.append((number, weight, (row.get("waybill") or "").strip()))
     return prepared
 
 
@@ -445,18 +451,18 @@ def declare_wagons(shipment, wagons, *, complete=False, actor=None):
     shipment = Shipment.objects.select_for_update().get(pk=shipment.pk)
     prepared = _prepare_wagons(wagons)
     if complete:
-        total = sum((weight for _number, weight in prepared), Decimal("0"))
+        total = sum((weight for _number, weight, _waybill in prepared), Decimal("0"))
         if len(prepared) != shipment.wagon_count:
             raise ValidationError("Число вагонов не совпадает с заголовком поставки.")
         if q_qty(total) != shipment.quantity:
             raise ValidationError("Сумма веса вагонов не совпадает с весом поставки.")
-    elif shipment.status == Shipment.State.POSTED and prepared:
-        total = sum((weight for _number, weight in prepared), Decimal("0"))
+    elif prepared:
+        total = sum((weight for _number, weight, _waybill in prepared), Decimal("0"))
         if len(prepared) == shipment.wagon_count and q_qty(total) == shipment.quantity:
             complete = True
     ShipmentWagon.objects.filter(shipment=shipment).delete()
-    for number, weight in prepared:
-        ShipmentWagon.objects.create(shipment=shipment, wagon_number=number, weight_kg=weight)
+    for number, weight, waybill in prepared:
+        ShipmentWagon.objects.create(shipment=shipment, wagon_number=number, weight_kg=weight, waybill=waybill)
     shipment.details_complete = bool(complete and prepared)
     shipment.save(update_fields=["details_complete"])
     write_audit(
@@ -531,21 +537,13 @@ def resolve_warehouse(product, warehouse=None):
 
 
 def _wagons_ready(shipment):
-    wagons = list(shipment.wagons.all())
-    if not wagons:
-        return
-    if not shipment.details_complete:
-        raise ValidationError(
-            "Детализация вагонов не завершена. Завершите её или удалите строки вагонов перед проведением."
-        )
-    numbers = [wagon.wagon_number for wagon in wagons]
+    """Wagon numbers are not needed to accept a delivery: it is accepted by the document weight.
+
+    Typed wagons only must not repeat a number. Whether they match the header is shown on the page.
+    """
+    numbers = [wagon.wagon_number for wagon in shipment.wagons.all()]
     if len(numbers) != len(set(numbers)):
         raise ValidationError("Номер вагона повторяется в поставке.")
-    if len(wagons) != shipment.wagon_count:
-        raise ValidationError("Число вагонов не совпадает с заголовком поставки.")
-    total = sum((wagon.weight_kg for wagon in wagons), Decimal("0"))
-    if q_qty(total) != shipment.quantity:
-        raise ValidationError("Сумма веса вагонов не совпадает с весом поставки.")
 
 
 @transaction.atomic

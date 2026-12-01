@@ -297,6 +297,7 @@ class Shipment(models.Model):
     arrival_date = models.DateField("Дата приёмки", null=True, blank=True)
     wagon_count = models.PositiveIntegerField("Число вагонов", default=1)
     quantity = models.DecimalField("Вес нетто, кг", max_digits=18, decimal_places=3)
+    declaration = models.CharField("Номер декларации (ГТД)", max_length=60, blank=True)
     notes = models.TextField("Заметка", blank=True)
     status = models.CharField("Состояние", max_length=16, choices=State.choices, default=State.DRAFT)
     details_complete = models.BooleanField("Вагоны сверены", default=False)
@@ -363,6 +364,7 @@ class Shipment(models.Model):
 class ShipmentWagon(models.Model):
     shipment = models.ForeignKey(Shipment, on_delete=models.PROTECT, related_name="wagons")
     wagon_number = models.CharField("Номер вагона", max_length=40)
+    waybill = models.CharField("Накладная СМГС", max_length=40, blank=True)
     weight_kg = models.DecimalField("Вес, кг", max_digits=18, decimal_places=3)
 
     class Meta:
