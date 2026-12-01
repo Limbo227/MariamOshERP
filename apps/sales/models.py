@@ -9,6 +9,8 @@ from apps.core.quantities import line_amount
 class Sale(models.Model):
     document = models.OneToOneField("core.Document", on_delete=models.PROTECT, related_name="sale")
     customer = models.ForeignKey("core.Party", on_delete=models.PROTECT, related_name="sales")
+    driver = models.CharField("Водитель", max_length=120, blank=True)
+    vehicle = models.CharField("Госномер", max_length=40, blank=True)
 
     class Meta:
         db_table = "sale"

@@ -1,0 +1,73 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Накладная {{ sale.document.number }} — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Продажи / Накладная{% endblock %}
+{% block heading %}Накладная {{ sale.document.number }}{% endblock %}
+{% block content %}
+  <div class="mb-4 flex flex-wrap items-center gap-2 print:hidden">
+    {% if reversal %}<span class="badge badge-bad">Отменена</span>{% else %}<span class="badge badge-ok">Проведена</span>{% endif %}
+    <span class="text-sm text-slate-600">Долг покупателя сейчас: <b class="tabular-nums">{{ position.debt|money }} сом</b></span>
+    <span class="ml-auto"></span>
+    <button type="button" class="btn-primary" onclick="window.print()">{% icon "print" "h-4 w-4" %}Печать</button>
+    <a href="{% url 'sale_detail' sale.pk %}" class="btn-ghost">Открыть документ</a>
+    <a href="{% url 'sale_create' %}" class="btn-ghost">{% icon "plus" "h-4 w-4" %}Новая продажа</a>
+    <a href="{% url 'sale_list' %}" class="btn-ghost">К продажам</a>
+  </div>
+
+  <article class="mx-auto max-w-3xl border border-line bg-white p-8 text-[13px] text-black shadow-sm print:max-w-none print:border-0 print:p-0 print:shadow-none">
+    <h2 class="text-center text-lg font-bold">РАСХОДНАЯ НАКЛАДНАЯ № {{ sale.document.number }}</h2>
+    <p class="mb-5 text-center text-slate-600">от {{ sale.document.effective_date|date:"j E Y" }} г.</p>
+    <dl class="grid grid-cols-[140px_1fr] gap-x-3 gap-y-1">
+      <dt>Поставщик:</dt><dd class="font-semibold">{{ organization.legal_name|default:"Мариам-Ош" }}</dd>
+      <dt>Покупатель:</dt><dd class="font-semibold">{{ sale.customer.name }}</dd>
+      <dt>Водитель, авто:</dt><dd>{{ sale.driver|default:"—" }}{% if sale.vehicle %}, {{ sale.vehicle }}{% endif %}</dd>
+      {% if sale.document.note %}<dt>Комментарий:</dt><dd>{{ sale.document.note }}</dd>{% endif %}
+    </dl>
+    <table class="mt-4 w-full border-collapse">
+      <thead><tr class="bg-slate-100">
+        <th class="border border-slate-500 px-2 py-1">№</th><th class="border border-slate-500 px-2 py-1 text-left">Товар</th><th class="border border-slate-500 px-2 py-1">Ед.</th>
+        <th class="border border-slate-500 px-2 py-1">Кол-во</th><th class="border border-slate-500 px-2 py-1">Вес, кг</th><th class="border border-slate-500 px-2 py-1">Цена, сом</th><th class="border border-slate-500 px-2 py-1">Сумма, сом</th>
+      </tr></thead>
+      <tbody>
+        {% for row in figures.lines %}
+          <tr>
+            <td class="border border-slate-500 px-2 py-1 text-right">{{ forloop.counter }}</td>
+            <td class="border border-slate-500 px-2 py-1">{{ row.line.product.name }}</td>
+            <td class="border border-slate-500 px-2 py-1 text-center">{{ row.unit }}</td>
+            <td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ row.count|qty }}</td>
+            <td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{% if row.weight is not None %}{{ row.weight|qty }}{% else %}—{% endif %}</td>
+            <td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ row.price|money }}</td>
+            <td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ row.line.amount|money }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr class="font-bold">
+        <td class="border border-slate-500 px-2 py-1" colspan="3">Итого</td>
+        <td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ figures.sacks }}</td>
+        <td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ figures.weight|qty }}</td>
+        <td class="border border-slate-500 px-2 py-1"></td>
+        <td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ figures.total|money }}</td>
+      </tr></tfoot>
+    </table>
+    <p class="mt-3">Всего на сумму: <b>{{ amount_words }}</b></p>
+    <table class="mt-3 border-collapse">
+      <tr><td class="border border-slate-500 px-2 py-1">Оплачено при отгрузке</td><td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ figures.paid|money }}</td></tr>
+      <tr><td class="border border-slate-500 px-2 py-1">Под реализацию (в долг)</td><td class="border border-slate-500 px-2 py-1 text-right tabular-nums">{{ figures.credit|money }}</td></tr>
+    </table>
+    <div class="mt-8 grid grid-cols-2 gap-8">
+      <div>Отпустил:{% if sale.document.actor %} {{ sale.document.actor.get_full_name|default:sale.document.actor.get_username }}{% endif %}<div class="mt-6 border-b border-black"></div></div>
+      <div>Получил (водитель / покупатель):<div class="mt-6 border-b border-black"></div></div>
+    </div>
+  </article>
+
+  <div class="mx-auto mt-6 max-w-3xl space-y-4 print:hidden">
+    <div class="card p-4 text-sm">
+      <h2 class="mb-2 text-base font-semibold">Что записано</h2>
+      <ul class="space-y-1 text-slate-700">
+        {% for issue in issues %}<li>Отгрузка {{ issue.document.number }} со склада «{{ issue.warehouse.name }}»</li>{% endfor %}
+        {% for money in payments %}<li>Оплата {{ money.document.number }}: <span class="tabular-nums">{{ money.amount|money }}</span> сом → {{ money.account.name }}</li>{% empty %}<li>Оплаты при отгрузке не было — вся сумма в долге покупателя.</li>{% endfor %}
+      </ul>
+    </div>
+    <p class="text-sm text-slate-600">Изменить или удалить продажу — «Открыть документ»: та же форма, в которой её проводили.</p>
+  </div>
+{% endblock %}

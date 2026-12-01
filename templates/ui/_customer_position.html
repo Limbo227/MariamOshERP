@@ -1,0 +1,14 @@
+{% load ui_format %}
+{% if position %}
+  <div class="grid gap-3 text-sm sm:grid-cols-4" data-customer-debt="{{ position.debt|stringformat:'s' }}">
+    <div><span class="block text-xs text-slate-500">Долг сейчас</span><span class="text-lg font-semibold tabular-nums {% if position.debt %}text-ink{% else %}text-slate-400{% endif %}">{{ position.debt|money }} сом</span></div>
+    <div><span class="block text-xs text-slate-500">Аванс покупателя</span><span class="tabular-nums">{% if position.advance %}{{ position.advance|money }} сом{% else %}—{% endif %}</span></div>
+    <div><span class="block text-xs text-slate-500">Последняя продажа</span><span>{{ position.last_sale|date:"d.m.Y"|default:"—" }}</span></div>
+    <div><span class="block text-xs text-slate-500">Последняя оплата</span>
+      <span>{{ position.last_payment|date:"d.m.Y"|default:"—" }}</span>
+      {% if position.days_since_payment is not None and position.days_since_payment > 14 and position.debt %}<span class="ml-1 text-xs font-semibold text-amber-700">{{ position.days_since_payment }} дн. назад</span>{% endif %}
+    </div>
+  </div>
+{% else %}
+  <p class="text-sm text-slate-500" data-customer-debt="0">Выберите покупателя — здесь появится его долг.</p>
+{% endif %}

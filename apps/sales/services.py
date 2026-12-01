@@ -1,3 +1,4 @@
+from collections import defaultdict
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -11,12 +12,17 @@ from apps.sales.models import Sale, SaleLine
 
 
 @transaction.atomic
-def record_sale(*, customer, effective_date, lines, note="", actor=None):
+def record_sale(*, customer, effective_date, lines, note="", actor=None, driver="", vehicle=""):
     require_active(customer)
     Party.objects.select_for_update().get(pk=customer.pk)
     prepared = commercial_lines(lines)
     document = draft_document(Document.Kind.SALE, effective_date, note, actor)
-    sale = Sale.objects.create(document=document, customer=customer)
+    sale = Sale.objects.create(
+        document=document,
+        customer=customer,
+        driver=(driver or "").strip(),
+        vehicle=(vehicle or "").strip(),
+    )
     total = Decimal("0")
     for product, quantity, price, bags, amount in prepared:
         SaleLine.objects.create(sale=sale, product=product, quantity=quantity, price=price, amount=amount, bags=bags)
@@ -34,6 +40,289 @@ def record_sale(*, customer, effective_date, lines, note="", actor=None):
         },
     )
     return sale
+
+
+def _issue_places(rows):
+    """Pick where each sold line leaves from: the place that holds most of that product.
+
+    Checks the stock first so the cashier sees which product is short, not a generic error.
+    """
+    from apps.inventory.models import Warehouse
+    from apps.inventory.queries import on_hand, stock_location
+    from apps.inventory.services import resolve_location
+
+    wanted = defaultdict(Decimal)
+    for row in rows:
+        wanted[row["product"].pk] += row["quantity"]
+    have = on_hand([row["product"] for row in rows])
+    for row in rows:
+        product = row["product"]
+        need = wanted[product.pk]
+        quantity = have.get(product.pk, (Decimal("0"), None))[0]
+        if need > quantity:
+            unit = product.get_unit_display()
+            raise ValidationError(
+                f"Не хватает «{product.name}»: на складе {_plain(quantity)} {unit}, в продаже {_plain(need)} {unit}."
+            )
+    fallback = Warehouse.objects.filter(active=True, kind=Warehouse.Kind.FINISHED).order_by("pk").first()
+    placed = []
+    for row in rows:
+        location = stock_location(row["product"])
+        if location is None:
+            if fallback is None:
+                raise ValidationError("Нет склада готовой продукции.")
+            location = resolve_location(fallback)
+        placed.append((row, location))
+    return placed
+
+
+def _plain(value):
+    """1240.000 -> «1 240», 12.5 -> «12,5»."""
+    text = f"{Decimal(value).normalize():f}"
+    whole, _, frac = text.partition(".")
+    whole = f"{int(whole):,}".replace(",", " ")
+    return f"{whole},{frac}" if frac else whole
+
+
+def _typed_rows(lines):
+    """What the cashier typed → stock quantities and the price per stock unit."""
+    from apps.inventory.checks import packed_quantity
+
+    if not lines:
+        raise ValidationError("Добавьте хотя бы один товар.")
+    rows = []
+    for row in lines:
+        product = row["product"]
+        require_active(product)
+        count = Decimal(row["count"])
+        if count <= 0:
+            raise ValidationError(f"«{product.name}»: количество должно быть больше нуля.")
+        quantity, bags = packed_quantity(product, count)
+        price = Decimal(row["price"])
+        if price <= 0:
+            raise ValidationError(f"«{product.name}»: укажите цену.")
+        # Price is typed per sack. Flour kept in kilograms stores it per kilogram:
+        # 2 150 per 50 kg sack is 43 per kg, exact for 5, 10, 25 and 50 kg sacks.
+        line_price = (price / product.package_kg).quantize(Decimal("0.0001")) if bags is not None else price
+        rows.append({"product": product, "quantity": quantity, "bags": bags, "price": line_price, "count": count})
+    return rows
+
+
+def _ship_and_take_money(sale, rows, placed, *, customer, effective_date, paid, account, actor, ship=True):
+    """The goods leave the warehouse and the money paid now goes to the cash desk."""
+    from apps.finance.models import CashOperation
+    from apps.finance.services import record_money
+    from apps.inventory.services import record_issue
+
+    sale_lines = list(sale.lines.order_by("pk"))
+    by_warehouse = defaultdict(list)
+    for (row, location), sale_line in zip(placed if ship else [], sale_lines if ship else [], strict=True):
+        by_warehouse[location.warehouse].append(
+            {
+                "product": row["product"],
+                "location": location,
+                "quantity": row["quantity"],
+                "bags": row["bags"],
+                "sale_line": sale_line,
+            }
+        )
+    for warehouse, issue_lines in by_warehouse.items():
+        record_issue(
+            customer=customer,
+            warehouse=warehouse,
+            effective_date=effective_date,
+            lines=issue_lines,
+            note=f"Отгрузка по продаже {sale.document.number}",
+            actor=actor,
+        )
+    paid = Decimal(paid or 0)
+    if paid < 0:
+        raise ValidationError("Оплата не может быть отрицательной.")
+    if paid > 0:
+        if account is None:
+            raise ValidationError("Укажите кассу или счёт, куда пришли деньги.")
+        operation = CashOperation.objects.filter(code="receive-customer", active=True).first()
+        if operation is None:
+            raise ValidationError("Операция «Поступление от покупателя» не настроена.")
+        record_money(
+            operation=operation,
+            account=account,
+            amount=paid,
+            effective_date=effective_date,
+            party=customer,
+            note=f"Оплата по продаже {sale.document.number}",
+            actor=actor,
+            sale=sale,
+        )
+
+
+@transaction.atomic
+def sell_and_ship(
+    *,
+    customer,
+    effective_date,
+    lines,
+    paid=None,
+    account=None,
+    driver="",
+    vehicle="",
+    note="",
+    actor=None,
+):
+    """One cashier action: the sale, the goods leaving the warehouse, and the money taken now.
+
+    Lines carry what the person typed: product, count (sacks for packed goods, kilograms
+    for loose goods) and price per sack or per kilogram. Whatever is not paid now stays
+    on the customer's debt.
+    """
+    rows = _typed_rows(lines)
+    placed = _issue_places(rows)
+    sale = record_sale(
+        customer=customer,
+        effective_date=effective_date,
+        lines=[{"product": r["product"], "quantity": r["quantity"], "price": r["price"], "bags": r["bags"]} for r in rows],
+        note=note,
+        actor=actor,
+        driver=driver,
+        vehicle=vehicle,
+    )
+    _ship_and_take_money(
+        sale, rows, placed, customer=customer, effective_date=effective_date, paid=paid, account=account, actor=actor
+    )
+    return sale
+
+
+def sale_issues(sale):
+    from apps.inventory.models import GoodsIssue
+
+    return GoodsIssue.objects.filter(lines__sale_line__sale=sale, document__reversal__isnull=True).distinct()
+
+
+def sale_payments(sale):
+    return sale.payments.filter(document__reversal__isnull=True).select_related("document", "account")
+
+
+def _own_documents(sale):
+    return [money.document for money in sale_payments(sale)] + [issue.document for issue in sale_issues(sale)]
+
+
+def sale_change_blocker(sale):
+    """Why the sale cannot be changed or deleted, or an empty string."""
+    if Document.objects.filter(reverses=sale.document).exists():
+        return "Продажа отменена и остаётся в журнале. Изменить или удалить её нельзя."
+    return ""
+
+
+@transaction.atomic
+def update_sale(
+    sale,
+    *,
+    customer,
+    effective_date,
+    lines,
+    paid=None,
+    account=None,
+    driver="",
+    vehicle="",
+    note="",
+    actor=None,
+):
+    """Change a sale under the same number: lines, shipment and the money taken with it.
+
+    The old shipment and payment of this sale are removed and written again from the form.
+    A later payment of the customer that had closed this sale stays and closes it again.
+    """
+    from apps.core.posting import delete_document, unpost_document
+    from apps.finance.services import auto_allocate
+
+    sale = Sale.objects.select_related("document").select_for_update(of=("self",)).get(pk=sale.pk)
+    reason = sale_change_blocker(sale)
+    if reason:
+        raise ValidationError(reason)
+    require_active(customer)
+    if not customer.is_customer:
+        raise ValidationError("Продажа оформляется на покупателя.")
+    Party.objects.select_for_update().get(pk=customer.pk)
+    rows = _typed_rows(lines)
+    # A sale made before the cashier form, without a shipment, stays without one when changed.
+    shipped = sale_issues(sale).exists()
+    for money in list(sale_payments(sale)):
+        delete_document(money.document, actor=actor)
+    for issue in list(sale_issues(sale)):
+        delete_document(issue.document, actor=actor)
+    document = sale.document
+    if document.state == Document.State.POSTED:
+        unpost_document(document, actor=actor, detail="Продажа изменяется.")
+    placed = _issue_places(rows) if shipped else []
+    document = Document.objects.select_for_update().get(pk=document.pk)
+    document.effective_date = effective_date
+    document.note = note or ""
+    document.save(update_fields=["effective_date", "note"])
+    # The model keeps a posted sale frozen; this one is a draft again, so its header is rewritten here.
+    Sale.objects.filter(pk=sale.pk).update(
+        customer=customer, driver=(driver or "").strip(), vehicle=(vehicle or "").strip()
+    )
+    sale = Sale.objects.select_related("document", "customer").get(pk=sale.pk)
+    prepared = commercial_lines(
+        [{"product": r["product"], "quantity": r["quantity"], "price": r["price"], "bags": r["bags"]} for r in rows]
+    )
+    SaleLine.objects.filter(sale=sale).delete()
+    total = Decimal("0")
+    for product, quantity, price, bags, amount in prepared:
+        SaleLine.objects.create(sale=sale, product=product, quantity=quantity, price=price, amount=amount, bags=bags)
+        total += amount
+    debt = add_open_item(
+        document, customer, OpenItem.Side.THEY_OWE, OpenItem.Lane.RECEIVABLE, total, f"Продажа {document.number}"
+    )
+    # Money the customer already paid on top (an advance) closes this sale again, oldest first.
+    auto_allocate(debt, document)
+    post_document(
+        document,
+        snapshot={
+            "customer": customer.name,
+            "changed": True,
+            "lines": [
+                {"product": product.sku, "quantity": quantity, "price": price, "amount": amount}
+                for product, quantity, price, _bags, amount in prepared
+            ],
+            "total": total,
+        },
+    )
+    _ship_and_take_money(
+        sale,
+        rows,
+        placed,
+        customer=customer,
+        effective_date=effective_date,
+        paid=paid,
+        account=account,
+        actor=actor,
+        ship=shipped,
+    )
+    return sale
+
+
+@transaction.atomic
+def delete_sale(sale, *, actor=None):
+    """Delete the whole cashier action: payment, shipment and the sale. Goods and money come back."""
+    from apps.core.posting import delete_document, deletion_blocker
+
+    sale = Sale.objects.select_related("document").get(pk=sale.pk)
+    reason = sale_change_blocker(sale)
+    if reason:
+        raise ValidationError(reason)
+    own = _own_documents(sale)
+    other = deletion_blocker(sale.document, ignore=own)
+    if other is not None:
+        raise ValidationError(
+            f"Продажу {sale.document.number} нельзя удалить: её уже закрыла оплата {other.number}. "
+            "Сначала удалите или измените ту оплату."
+        )
+    for money in list(sale_payments(sale)):
+        delete_document(money.document, actor=actor)
+    for issue in list(sale_issues(sale)):
+        delete_document(issue.document, actor=actor)
+    delete_document(sale.document, actor=actor)
 
 
 @transaction.atomic

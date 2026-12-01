@@ -154,7 +154,13 @@ def _guard_dependents(document):
 
     if document.kind == Document.Kind.PURCHASE and ReceiptLine.objects.filter(purchase_line__order__document=document).exists():
         raise ValidationError("Сначала разберите приёмки по этой закупке.")
-    if document.kind == Document.Kind.SALE and IssueLine.objects.filter(sale_line__sale__document=document).exists():
+    # A cancelled issue keeps its lines for history; only issues still in force block the sale.
+    if (
+        document.kind == Document.Kind.SALE
+        and IssueLine.objects.filter(
+            sale_line__sale__document=document, issue__document__reversal__isnull=True
+        ).exists()
+    ):
         raise ValidationError("Сначала разберите выдачи по этой продаже.")
 
 

@@ -29,14 +29,14 @@
       </label>
       <label class="text-sm">С<input type="date" name="date_from" value="{{ date_from }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
       <label class="text-sm">По<input type="date" name="date_to" value="{{ date_to }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
-      <button class="min-h-11 rounded-md border border-slate-300 px-4 text-sm">Найти</button>
+      <button class="btn-ghost">Найти</button>
     </form>
-    <a class="inline-flex min-h-11 items-center rounded-md bg-slate-900 px-4 text-sm text-white" href="{% url 'shipment_create' %}">Новая поставка</a>
+    <a class="btn-primary" href="{% url 'shipment_create' %}">Новая поставка</a>
   </div>
   <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
     <table class="data-table">
       <thead class="sticky top-0 bg-slate-50"><tr>
-        <th>Поставщик</th>
+        <th>Поставка · поставщик</th>
         <th>Спецификация</th>
         <th>Дата</th>
         <th>Станция</th>
@@ -48,10 +48,11 @@
       </tr></thead>
       <tbody>
         {% for shipment in page %}
-          <tr>
-            <td>{{ shipment.order.supplier.name }}</td>
+          {% url 'shipment_detail' shipment.pk as open_url %}
+          <tr data-href="{{ open_url }}">
+            <td><a class="font-medium text-accent-ink underline" href="{{ open_url }}">№{{ shipment.pk }}</a> <span class="text-slate-600">{{ shipment.order.supplier.name }}</span></td>
             <td>
-              <a class="font-medium text-teal-800 underline" href="{% url 'purchase_detail' shipment.order.pk %}">
+              <a class="font-medium text-accent-ink underline" href="{% url 'purchase_detail' shipment.order.pk %}">
                 {% if shipment.order.specification_number %}№{{ shipment.order.specification_number }}{% else %}Заказ{% endif %}{% if shipment.order.contract %} · {{ shipment.order.contract.number }}{% endif %}
               </a>
               <span class="mt-0.5 block text-xs tabular-nums text-slate-500">пришло {{ shipment.ui_percent|pct }}</span>
@@ -66,14 +67,8 @@
             <td>{% include "ui/_state_chip.html" with status=shipment.status label=shipment.get_status_display %}</td>
             <td>{% if shipment.departure_date %}{{ shipment.departure_date|date:"d.m.Y" }}{% else %}—{% endif %}</td>
             <td class="text-right">
-              {% url 'shipment_detail' shipment.pk as open_url %}
-              {% url 'shipment_edit' shipment.pk as edit_url %}
-              {% if shipment.status == "DRAFT" %}
-                {% url 'shipment_delete' shipment.pk as delete_url %}
-                {% include "ui/_row_menu.html" with open=open_url edit=edit_url delete=delete_url confirm="Удалить черновик поставки?" %}
-              {% else %}
-                {% include "ui/_row_menu.html" with open=open_url edit=edit_url delete="" confirm="" %}
-              {% endif %}
+              {% url 'shipment_delete' shipment.pk as delete_url %}
+              {% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить поставку? Если она проведена, вес уйдёт со склада и долг поставщику снимется." %}
             </td>
           </tr>
         {% empty %}<tr><td colspan="9" class="px-3 py-8 text-center text-slate-500">Поставок нет.</td></tr>{% endfor %}

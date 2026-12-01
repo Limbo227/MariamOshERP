@@ -13,7 +13,7 @@
         {% for row in warehouses %}<option value="{{ row.pk }}" {% if warehouse == row.pk|stringformat:"s" %}selected{% endif %}>{{ row.name }}</option>{% endfor %}
       </select>
     </label>
-    <label class="text-sm">Категория
+    <label class="text-sm">Тип
       <select name="category" class="mt-1 block rounded-md border border-slate-300 px-3 py-2">
         <option value="">Все</option>
         {% for row in categories %}<option value="{{ row.pk }}" {% if category == row.pk|stringformat:"s" %}selected{% endif %}>{{ row.name }}</option>{% endfor %}

@@ -2,41 +2,99 @@
 @source "../../templates";
 @source "../../apps/ui";
 
+/* One place for the look of the workplace. Same tokens as ui-prototype/css/app.css. */
 @theme {
   --color-navy: #0c2340;
   --color-navy-800: #14345a;
-  --color-ink: #132033;
-  --color-line: #e6ebf2;
-  --color-canvas: #eef2f6;
-  --color-teal-brand: #0f8f86;
+  --color-ink: #17212b;
+  --color-line: #e0e5ea;
+  --color-canvas: #f3f5f7;
+  --color-teal-brand: #0e7a72;
+  --color-accent: #0e7a72;
+  --color-accent-hover: #0b625c;
+  --color-accent-soft: #e4f2f0;
+  --color-accent-ink: #0a5a54;
 }
 
 @layer components {
   .btn-primary {
-    @apply inline-flex min-h-10 items-center justify-center rounded-md bg-teal-brand px-4 text-sm font-medium text-white no-underline hover:bg-teal-700;
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-semibold text-white no-underline hover:bg-accent-hover;
   }
   .btn-ghost {
-    @apply inline-flex min-h-10 items-center justify-center rounded-md border border-slate-300 bg-white px-4 text-sm text-slate-800 no-underline hover:bg-slate-50;
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm text-slate-800 no-underline hover:bg-slate-50;
   }
   .btn-danger {
-    @apply inline-flex min-h-10 items-center justify-center rounded-md border border-red-200 bg-white px-4 text-sm text-red-700 no-underline hover:bg-red-50;
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-red-200 bg-white px-4 text-sm text-red-700 no-underline hover:bg-red-50;
   }
   .card {
     @apply rounded-xl border border-line bg-white shadow-sm;
   }
+  .card-head {
+    @apply flex items-center justify-between gap-3 border-b border-line px-4 py-3;
+  }
   .chip {
     @apply inline-flex rounded-full px-2 py-0.5 text-xs font-medium;
   }
+  .badge {
+    @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700;
+  }
+  .badge::before {
+    content: "";
+    @apply h-1.5 w-1.5 rounded-full bg-current;
+  }
+  .badge-ok { @apply bg-emerald-50 text-emerald-800; }
+  .badge-warn { @apply bg-amber-50 text-amber-800; }
+  .badge-bad { @apply bg-red-50 text-red-700; }
+  .badge-accent { @apply bg-accent-soft text-accent-ink; }
   .data-table {
     @apply min-w-full border-collapse text-sm;
   }
   .data-table th {
-    @apply whitespace-nowrap px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500;
+    @apply whitespace-nowrap bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-600;
   }
   .data-table td {
     @apply px-3 py-2 align-top;
   }
   .data-table tbody tr {
     @apply border-t border-slate-100;
+  }
+  /* Rows people type into: product, count, price. Big enough for a tablet in the workshop. */
+  .entry-table {
+    @apply min-w-full border-collapse text-sm;
+  }
+  .entry-table th {
+    @apply whitespace-nowrap bg-slate-50 px-2 py-2 text-left text-xs font-semibold text-slate-600;
+  }
+  .entry-table td {
+    @apply border-t border-slate-100 px-2 py-1.5 align-middle;
+  }
+  .cell-input {
+    @apply min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-base text-ink focus:border-accent focus:outline-2 focus:outline-accent/30;
+  }
+  .cell-input.num {
+    @apply text-right tabular-nums;
+  }
+  .cell-input.is-error {
+    @apply border-red-400 bg-red-50;
+  }
+  .field-input {
+    @apply mt-1 min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-ink;
+  }
+  /* The «⋮» action menu (templates/ui/_row_menu.html). The list floats over the page. */
+  .row-menu summary::-webkit-details-marker {
+    display: none;
+  }
+  .row-menu-list {
+    position: fixed;
+  }
+  tr[data-href] {
+    cursor: pointer;
+  }
+  tr[data-href]:hover td {
+    @apply bg-slate-50;
+  }
+  /* Document page: the bar above every document form. */
+  .doc-bar {
+    @apply mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-2 print:hidden;
   }
 }

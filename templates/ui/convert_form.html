@@ -11,8 +11,8 @@
     {% include "ui/_form_fields.html" %}
     {% if preview %}<p class="rounded-md bg-slate-50 px-3 py-2 text-sm">{{ preview.text }}</p>{% endif %}
     <div class="flex flex-wrap gap-2">
-      <button name="action" value="preview" class="min-h-11 rounded-md border border-slate-300 px-4 text-sm">Показать курс</button>
-      <button name="action" value="post" class="min-h-11 rounded-md bg-slate-900 px-4 text-sm text-white" data-confirm="Провести обмен валюты?">Провести обмен</button>
+      <button name="action" value="preview" class="btn-ghost">Показать курс</button>
+      <button name="action" value="post" class="btn-primary" data-confirm="Провести обмен валюты?">Провести обмен</button>
     </div>
   </form>
 {% endblock %}

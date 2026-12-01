@@ -3,8 +3,10 @@ from decimal import Decimal
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -14,15 +16,15 @@ from apps.core.services import reverse_document
 from apps.finance.models import OpenItem
 from apps.finance.queries import item_remaining
 from apps.inventory.models import GoodsReceipt, Product, ReceiptLine, StorageLocation, Warehouse
-from apps.inventory.services import record_receipt
+from apps.inventory.services import record_receipt, update_receipt
 from apps.procurement.models import PurchaseOrder, RailwayStation, Shipment
 from apps.procurement.services import (
+    change_shipment,
     declare_wagons,
-    delete_shipment,
     post_shipment,
     record_shipment,
+    remove_shipment,
     unpost_shipment,
-    update_shipment,
 )
 from apps.ui.fields import LooseDecimalField, StyledForm, date_field, qty_field
 from apps.ui.figures import fill_percent, order_figures
@@ -290,7 +292,24 @@ def shipment_create(request):
 
 @erp_page
 def shipment_edit(request, pk):
-    shipment = get_object_or_404(_shipment_qs(), pk=pk)
+    """Old address of the edit form. The shipment page itself is the form now."""
+    return redirect("shipment_detail", pk)
+
+
+@erp_page
+@require_POST
+def shipment_delete(request, pk):
+    shipment = get_object_or_404(Shipment, pk=pk)
+    try:
+        remove_shipment(shipment, actor=request.user)
+    except ValidationError as exc:
+        messages.error(request, error_text(exc))
+        return redirect("shipment_detail", shipment.pk)
+    messages.success(request, f"Поставка №{pk} удалена. Если она была проведена, склад и долг сняты.")
+    return redirect("shipment_list")
+
+
+def _shipment_form(shipment, data=None):
     initial = {
         "order": shipment.order_id,
         "departure_station": shipment.departure_station_id,
@@ -302,59 +321,51 @@ def shipment_edit(request, pk):
         "arrival_date": shipment.arrival_date,
         "notes": shipment.notes,
     }
-    form = ShipmentForm(request.POST or None, initial=initial, current=shipment.order)
+    form = ShipmentForm(data, initial=initial, current=shipment.order)
     form.fields["wagon_number"].disabled = True
-    form.fields["wagon_number"].help_text = "Номера вагонов меняются в карточке поставки."
-    if shipment.status == Shipment.Status.POSTED:
-        for name in ("order", "quantity", "wagon_count", "arrival_date"):
-            form.fields[name].disabled = True
-        form.fields["order"].help_text = (
-            "Поставка проведена: спецификация, вес, число вагонов и дата приёмки заблокированы. "
-            "Чтобы их изменить, нажмите в карточке «Отменить выполнение»."
-        )
-    if request.method == "POST" and form.is_valid():
-        data = form.cleaned_data
-        try:
-            update_shipment(
-                shipment,
-                order=data["order"],
-                quantity=data["quantity"],
-                wagon_count=data["wagon_count"],
-                departure_date=data.get("departure_date"),
-                arrival_date=data.get("arrival_date"),
-                notes=data.get("notes") or "",
-                departure_station=data["departure_station"],
-                destination_station=data.get("destination_station"),
-                actor=request.user,
-            )
-        except ValidationError as exc:
-            form.add_error(None, error_text(exc))
-        else:
-            messages.success(request, "Поставка сохранена.")
-            return redirect("shipment_detail", shipment.pk)
-    return render(request, "ui/shipment_form.html", {"form": form, "order": shipment.order, "editing": shipment})
-
-
-@erp_page
-@require_POST
-def shipment_delete(request, pk):
-    shipment = get_object_or_404(Shipment, pk=pk)
-    try:
-        delete_shipment(shipment, actor=request.user)
-    except ValidationError as exc:
-        messages.error(request, error_text(exc))
-        return redirect("shipment_detail", shipment.pk)
-    messages.success(request, "Черновик поставки удалён.")
-    return redirect("shipment_list")
+    form.fields["wagon_number"].help_text = "Номера и вес вагонов — в таблице «Вагоны» ниже."
+    form.fields["arrival_date"].help_text = "Нужна, чтобы провести поставку."
+    return form
 
 
 @erp_page
 def shipment_detail(request, pk):
+    """The shipment opened from the journal: its form on top, wagons and expenses below (1C style)."""
     shipment = get_object_or_404(_shipment_qs(), pk=pk)
-    return _shipment_page(request, shipment)
+    form = _shipment_form(shipment, request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        action = request.POST.get("action") or "save"
+        values = dict(
+            order=data["order"],
+            quantity=data["quantity"],
+            wagon_count=data["wagon_count"],
+            departure_date=data.get("departure_date"),
+            arrival_date=data.get("arrival_date"),
+            notes=data.get("notes") or "",
+            departure_station=data["departure_station"],
+            destination_station=data.get("destination_station"),
+        )
+        try:
+            with transaction.atomic():
+                saved = change_shipment(shipment, actor=request.user, **values)
+                if action == "post" and saved.status == Shipment.Status.DRAFT:
+                    post_shipment(saved, actor=request.user)
+        except ValidationError as exc:
+            form.add_error(None, error_text(exc))
+        else:
+            saved.refresh_from_db()
+            if saved.status == Shipment.Status.POSTED:
+                messages.success(request, f"Поставка №{pk} проведена: вес на складе, долг поставщику записан.")
+            else:
+                messages.success(request, f"Черновик поставки №{pk} сохранён. Склад и долг не менялись.")
+            if action == "post":
+                return redirect("shipment_list")
+            return redirect("shipment_detail", pk)
+    return _shipment_page(request, shipment, form=form)
 
 
-def _shipment_page(request, shipment, *, wagon_rows=None, wagon_error=""):
+def _shipment_page(request, shipment, *, wagon_rows=None, wagon_error="", form=None):
     order = shipment.order
     accepted = (
         ReceiptLine.objects.filter(purchase_line__order=order, receipt__document__reversal__isnull=True).aggregate(
@@ -362,31 +373,47 @@ def _shipment_page(request, shipment, *, wagon_rows=None, wagon_error=""):
         )["total"]
         or Decimal("0")
     )
-    receipts = (
-        GoodsReceipt.objects.filter(lines__purchase_line__order=order)
-        .select_related("document", "warehouse")
-        .distinct()
-    )
     expenses = shipment.expenses.select_related("document", "account", "operation")
-    status_form = ShipmentStatusForm(shipment=shipment)
     lines = list(order.lines.all())
     line = lines[0] if lines else None
     if wagon_rows is None:
         wagon_rows = [{"wagon_number": w.wagon_number, "weight_kg": format_qty(w.weight_kg)} for w in shipment.wagons.all()]
     blank = max(shipment.wagon_count - len(wagon_rows), 1 if wagon_rows else 2)
+    posted = shipment.status == Shipment.Status.POSTED
+    menu = [{"label": "Спецификация", "url": reverse("purchase_detail", args=[order.pk])}]
+    if posted:
+        menu.append(
+            {
+                "label": "Отменить проведение",
+                "url": reverse("shipment_status", args=[shipment.pk]),
+                "post": True,
+                "action": "unpost",
+                "confirm": "Отменить проведение? Склад и долг этой поставки снимутся, поставка станет черновиком.",
+            }
+        )
+    menu.append(
+        {
+            "label": "Удалить",
+            "url": reverse("shipment_delete", args=[shipment.pk]),
+            "post": True,
+            "danger": True,
+            "confirm": "Удалить поставку? Если она проведена, вес уйдёт со склада и долг поставщику снимется.",
+        }
+    )
     return render(
         request,
         "ui/shipment_detail.html",
         {
             "shipment": shipment,
             "accepted": accepted,
-            "receipts": receipts,
             "expenses": expenses,
-            "status_form": status_form,
             "line": line,
             "wagons": wagon_rows,
             "wagon_error": wagon_error,
             "blank_rows": range(blank),
+            "form": form or _shipment_form(shipment),
+            "state": "posted" if posted else "draft",
+            "doc_menu": menu,
         },
         status=400 if wagon_error else 200,
     )
@@ -662,6 +689,7 @@ def receipt_create(request):
 
 @erp_page
 def receipt_detail(request, pk):
+    """The receipt opened from the journal: the same form it was made in, ready to change or delete."""
     receipt = get_object_or_404(
         GoodsReceipt.objects.select_related("document", "supplier", "warehouse"),
         pk=pk,
@@ -669,7 +697,7 @@ def receipt_detail(request, pk):
     lines = []
     payable = Decimal("0")
     currency = ""
-    for line in receipt.lines.select_related("product", "location", "purchase_line__order"):
+    for line in receipt.lines.select_related("product", "location", "purchase_line__order__document"):
         amount = line_amount(line.quantity, line.purchase_line.price)
         payable += amount
         currency = line.purchase_line.order.currency
@@ -681,9 +709,69 @@ def receipt_detail(request, pk):
         reversal = receipt.document.reversal
     except ObjectDoesNotExist:
         reversal = None
-    source_shipment = (
-        Shipment.objects.filter(receipt=receipt).select_related("departure_station").first()
-    )
+    source_shipment = Shipment.objects.filter(receipt=receipt).select_related("departure_station").first()
+    locked = ""
+    if source_shipment is not None:
+        locked = (
+            f"Эта приёмка создана поставкой №{source_shipment.pk}. "
+            "Меняется и удаляется она в поставке — откройте поставку."
+        )
+    elif reversal is not None:
+        locked = "Приёмка отменена и остаётся в журнале. Изменить или удалить её нельзя."
+    elif len(lines) != 1:
+        locked = "Приёмка из нескольких строк. Её можно только удалить и провести заново."
+    form = None
+    if not locked:
+        line = lines[0]["line"]
+        order = line.purchase_line.order
+        initial = {
+            "purchase_line": line.purchase_line_id,
+            "warehouse": receipt.warehouse_id,
+            "quantity": line.quantity,
+            "effective_date": receipt.document.effective_date,
+            "note": receipt.document.note,
+        }
+        form = ReceiptForm(request.POST or None, initial=initial, order=order)
+        form.fields["purchase_line"].disabled = True
+        form.fields["purchase_line"].help_text = "Товар и заказ не меняются. Нужен другой — удалите приёмку и проведите новую."
+        form.fields["warehouse"].queryset = Warehouse.objects.filter(
+            Q(active=True, category__isnull=True)
+            | Q(active=True, category_id=line.product.category_id)
+            | Q(pk=receipt.warehouse_id)
+        ).order_by("name")
+        if request.method == "POST" and form.is_valid():
+            data = form.cleaned_data
+            try:
+                update_receipt(
+                    receipt,
+                    warehouse=data["warehouse"],
+                    effective_date=data["effective_date"],
+                    quantity=data["quantity"],
+                    bags=data.get("bags"),
+                    note=data.get("note") or "",
+                    actor=request.user,
+                )
+            except ValidationError as exc:
+                form.add_error(None, error_text(exc))
+            else:
+                messages.success(
+                    request,
+                    f"Приёмка {receipt.document.number} изменена и проведена заново: склад и долг поставщику пересчитаны.",
+                )
+                return redirect("receipt_list")
+    doc_menu = []
+    if not locked:
+        doc_menu = [
+            {"label": "Заказ", "url": reverse("purchase_detail", args=[lines[0]["line"].purchase_line.order_id])},
+            {"label": "Отменить с записью в журнале…", "url": f"{reverse('receipt_detail', args=[receipt.pk])}?cancel=1#cancel"},
+            {
+                "label": "Удалить",
+                "url": reverse("receipt_delete", args=[receipt.pk]),
+                "post": True,
+                "danger": True,
+                "confirm": "Удалить приёмку? Товар уйдёт со склада, долг поставщику по ней снимется.",
+            },
+        ]
     return render(
         request,
         "ui/receipt_detail.html",
@@ -696,8 +784,30 @@ def receipt_detail(request, pk):
             "reversal": reversal,
             "source_shipment": source_shipment,
             "today": timezone.localdate(),
+            "form": form,
+            "locked": locked,
+            "state": "cancelled" if reversal is not None else "posted",
+            "doc_menu": doc_menu,
+            "show_cancel": request.GET.get("cancel") == "1" and not locked,
         },
     )
+
+
+@erp_page
+@require_POST
+def receipt_delete(request, pk):
+    from apps.core.posting import delete_document, refuse_shipment_receipt
+
+    receipt = get_object_or_404(GoodsReceipt.objects.select_related("document"), pk=pk)
+    number = receipt.document.number
+    try:
+        refuse_shipment_receipt(receipt.document)
+        delete_document(receipt.document, actor=request.user)
+    except ValidationError as exc:
+        messages.error(request, error_text(exc))
+        return redirect("receipt_detail", pk)
+    messages.success(request, f"Приёмка {number} удалена: товар снят со склада, долг поставщику по ней снят.")
+    return redirect("receipt_list")
 
 
 @erp_page

@@ -9,8 +9,8 @@
     {% csrf_token %}
     {% include "ui/_form_fields.html" %}
     <div class="flex gap-2">
-      <button class="min-h-11 rounded-md bg-slate-900 px-4 text-sm text-white" data-confirm="{% if editing %}Сохранить поставку?{% else %}Зарегистрировать поставку? Склад и долг не изменятся.{% endif %}">{% if editing %}Сохранить{% else %}Зарегистрировать{% endif %}</button>
-      {% if editing %}<a class="inline-flex min-h-11 items-center rounded-md border border-slate-300 px-4 text-sm" href="{% url 'shipment_detail' editing.pk %}">Отмена</a>{% endif %}
+      <button class="btn-primary" data-confirm="{% if editing %}Сохранить поставку?{% else %}Зарегистрировать поставку? Склад и долг не изменятся.{% endif %}">{% if editing %}Сохранить{% else %}Зарегистрировать{% endif %}</button>
+      {% if editing %}<a class="btn-ghost" href="{% url 'shipment_detail' editing.pk %}">Отмена</a>{% endif %}
     </div>
   </form>
 {% endblock %}

@@ -1,21 +1,4 @@
-{% if big %}
-  {% if edit %}<a class="btn-ghost" href="{{ edit }}">Изменить</a>{% endif %}
-  {% if delete %}
-    <form method="post" action="{{ delete }}" class="order-last sm:ml-auto">
-      {% csrf_token %}
-      <button class="btn-danger" data-confirm="{{ confirm|default:'Удалить запись?' }}">Удалить</button>
-    </form>
-  {% endif %}
-{% else %}
-<div class="flex justify-end gap-3 whitespace-nowrap">
-  {% if edit %}
-    <a class="inline-flex h-8 items-center rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 no-underline hover:bg-slate-50" href="{{ edit }}">Изменить</a>
-  {% endif %}
-  {% if delete %}
-    <form method="post" action="{{ delete }}" class="inline">
-      {% csrf_token %}
-      <button class="inline-flex h-8 items-center rounded-md border border-red-200 bg-white px-2.5 text-xs font-medium text-red-700 hover:bg-red-50" data-confirm="{{ confirm|default:'Удалить запись?' }}">Удалить</button>
-    </form>
-  {% endif %}
-</div>
-{% endif %}
+{% comment %}
+  Kept for old includes: every place that used separate «Изменить» / «Удалить» buttons now gets the one «⋮» menu.
+{% endcomment %}
+<div class="flex justify-end">{% include "ui/_row_menu.html" with open=open edit=edit delete=delete confirm=confirm %}</div>

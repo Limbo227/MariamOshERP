@@ -9,7 +9,7 @@ from django.views.decorators.http import require_POST
 from apps.core.models import Organization, Party
 from apps.finance.models import MoneyAccount, MoneyDocument
 from apps.finance.queries import money_balance
-from apps.inventory.models import Product, ProductCategory, StorageLocation, Warehouse
+from apps.inventory.models import ItemKind, Product, ProductCategory, StorageLocation, Warehouse
 from apps.ui.fields import StyledModelForm
 from apps.ui.http import erp_page, error_text, pager, toggle_active
 
@@ -38,20 +38,27 @@ class ProductForm(StyledModelForm):
 
     class Meta:
         model = Product
-        fields = ["kind", "name", "sku", "category", "unit", "unit_weight_kg", "active"]
+        fields = ["category", "name", "sku", "unit", "unit_weight_kg", "active"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        categories = ProductCategory.objects.all()
-        if not self.instance.pk:
-            categories = categories.filter(active=True)
-        self.fields["category"].queryset = categories.order_by("name")
+        types = ProductCategory.objects.all()
+        if self.instance.pk:
+            types = types.filter(Q(active=True) | Q(pk=self.instance.category_id))
+        else:
+            types = types.filter(active=True)
+        types = list(types.order_by("name"))
+        self.fields["category"].queryset = ProductCategory.objects.filter(pk__in=[row.pk for row in types]).order_by("name")
         self.fields["category"].required = True
-        self.fields["kind"].required = False
-        self.fields["category"].help_text = "Группа для складов и отчётов. Склад с категорией принимает только её товары."
-        self.fields["kind"].help_text = (
-            "Зерно покупается по договору и спецификации вагонами. "
-            "Сырьё, материалы и тара — обычным заказом с приёмкой."
+        self.fields["category"].label = "Тип"
+        self.fields["category"].label_from_instance = lambda row: f"{row.name} — {row.get_kind_display().lower()}"
+        self.fields["category"].help_text = (
+            "Один список типов для всей системы (Справочники → Типы номенклатуры). "
+            "Тип «зерно» покупается по договору и спецификации вагонами, сырьё и тара — обычным заказом, "
+            "готовая продукция — выпуском и продажей."
+        )
+        self.fields["category"].widget.attrs["data-type-units"] = json.dumps(
+            {str(row.pk): list(Product.KIND_UNITS.get(row.kind, ())) for row in types}
         )
         self.fields["name"].help_text = "Пишите так, как говорите: «Мука Барс 1 сорт 50 кг», «Мешок полипропилен под 50 кг»."
         self.fields["sku"].help_text = "Короткий код для поиска, например FLOUR-BARS-1-50."
@@ -61,25 +68,21 @@ class ProductForm(StyledModelForm):
         self.fields["unit_weight_kg"].required = False
         self.fields["unit_weight_kg"].help_text = "Только для товара в мешках. Например 50."
         self.fields["unit_weight_kg"].widget.attrs["placeholder"] = "50"
-        self.fields["kind"].widget.attrs["data-kind-units"] = json.dumps(
-            {kind: list(units) for kind, units in Product.KIND_UNITS.items()}
-        )
         locked = self.instance.pk and self.instance.stock_moves.exists()
         if locked:
             for name in ("category", "unit", "unit_weight_kg"):
                 self.fields[name].disabled = True
-            self.fields["unit"].help_text = "Товар уже двигался по складу: категория, единица и вес мешка не меняются. Новая фасовка — новый товар."
+            self.fields["unit"].help_text = "Товар уже двигался по складу: тип, единица и вес мешка не меняются. Новая фасовка — новый товар."
 
     def clean(self):
         cleaned = super().clean()
-        if not cleaned.get("kind"):
-            cleaned["kind"] = self.instance.kind or Product.Kind.RAW
-        kind = cleaned["kind"]
+        product_type = cleaned.get("category") or self.instance.category
         unit = cleaned.get("unit") or self.instance.unit
-        allowed = Product.KIND_UNITS.get(kind, ())
-        if kind and unit and unit not in allowed and not self.fields["unit"].disabled:
-            names = ", ".join(UNIT_NAMES[code] for code in allowed)
-            self.add_error("unit", f"Для типа «{Product.Kind(kind).label}» подходит: {names}.")
+        if product_type is not None and unit and not self.fields["unit"].disabled:
+            allowed = Product.KIND_UNITS.get(product_type.kind, ())
+            if unit not in allowed:
+                names = ", ".join(UNIT_NAMES[code] for code in allowed)
+                self.add_error("unit", f"Тип «{product_type.name}» считается так: {names}.")
         if unit == Product.Unit.BAG:
             if not cleaned.get("unit_weight_kg"):
                 self.add_error("unit_weight_kg", "Укажите, сколько килограммов в одном мешке.")
@@ -107,22 +110,26 @@ class PartyForm(StyledModelForm):
 class WarehouseForm(StyledModelForm):
     class Meta:
         model = Warehouse
-        fields = ["code", "name", "kind", "category", "active"]
+        fields = ["code", "name", "category", "active"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["code"].help_text = "Короткий латинский код, например raw или flour."
         self.fields["category"].required = False
+        self.fields["category"].label = "Тип номенклатуры"
         self.fields["category"].queryset = ProductCategory.objects.filter(active=True).order_by("name")
-        self.fields["category"].empty_label = "Все категории"
-        self.fields["category"].help_text = "Пусто — склад принимает товар любой категории."
+        self.fields["category"].empty_label = "Любые типы"
+        self.fields["category"].label_from_instance = lambda row: f"{row.name} — {row.get_kind_display().lower()}"
+        self.fields["category"].help_text = (
+            "Тот же список типов, что у товаров. Пусто — склад принимает товар любого типа."
+        )
         if self.instance.pk and self.instance.category_id and not self.instance.category.active:
             self.fields["category"].queryset = ProductCategory.objects.filter(
                 Q(active=True) | Q(pk=self.instance.category_id)
             ).order_by("name")
         if self.instance.pk and self.instance.locations.filter(stock_moves__isnull=False).exists():
-            self.fields["kind"].disabled = True
             self.fields["category"].disabled = True
+            self.fields["category"].help_text = "На складе уже были движения: тип не меняется."
 
 
 class LocationForm(StyledModelForm):
@@ -204,11 +211,8 @@ def product_list(request):
     active = request.GET.get("active", "")
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(sku__icontains=q))
-    kind = request.GET.get("kind", "")
     if category.isdigit():
         qs = qs.filter(category_id=int(category))
-    if kind in Product.Kind.values:
-        qs = qs.filter(kind=kind)
     if active == "1":
         qs = qs.filter(active=True)
     elif active == "0":
@@ -224,19 +228,50 @@ def product_list(request):
             "category": category,
             "active": active,
             "categories": ProductCategory.objects.order_by("name"),
-            "kind": kind,
-            "kinds": Product.Kind.choices,
         },
     )
 
 
+def _safe_next(request):
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    target = request.GET.get("next") or request.POST.get("next") or ""
+    if target.startswith("/") and url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}):
+        return target
+    return ""
+
+
 @erp_page
 def product_create(request):
-    form = ProductForm(request.POST or None)
-    saved = _save_form(request, form, "Товар сохранён.", "product_detail") if request.method == "POST" else None
-    if saved:
-        return saved
-    return render(request, "ui/product_form.html", {"form": form, "product": None, "categories_exist": ProductCategory.objects.filter(active=True).exists()})
+    initial = {}
+    type_id = request.GET.get("type", "")
+    if type_id.isdigit():
+        initial["category"] = int(type_id)
+    elif request.GET.get("kind") in ItemKind.values:
+        # «+ новый товар» from a specification: offer the first type counted as grain.
+        first = ProductCategory.objects.filter(active=True, kind=request.GET["kind"]).order_by("name").first()
+        if first is not None:
+            initial["category"] = first.pk
+    form = ProductForm(request.POST or None, initial=initial)
+    back = _safe_next(request)
+    if request.method == "POST" and form.is_valid():
+        try:
+            product = form.save()
+        except ValidationError as exc:
+            form.add_error(None, error_text(exc))
+        else:
+            messages.success(request, f"Товар «{product.name}» сохранён.")
+            return redirect(back) if back else redirect("product_detail", product.pk)
+    return render(
+        request,
+        "ui/product_form.html",
+        {
+            "form": form,
+            "product": None,
+            "back": back,
+            "categories_exist": ProductCategory.objects.filter(active=True).exists(),
+        },
+    )
 
 
 @erp_page

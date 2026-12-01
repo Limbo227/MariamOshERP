@@ -36,6 +36,40 @@ def ensure_packaging(product, quantity, bags):
         raise ValidationError("Число мешков заполняется для товара в мешках или с указанной массой мешка.")
 
 
+def packed_quantity(product, count):
+    """What a screen row means in stock terms.
+
+    The person types one number: sacks for packed goods, kilograms for loose goods.
+    Returns (quantity, bags) the way stock rows store them.
+    """
+    count = Decimal(count)
+    if product.unit == Product.Unit.BAG:
+        ensure_whole(product, count)
+        return count, None
+    if product.unit == Product.Unit.KG and product.package_kg:
+        if count != count.to_integral_value():
+            raise ValidationError(f"«{product.name}» фасуется в мешки: укажите целое число мешков.")
+        return product.package_kg * count, int(count)
+    ensure_whole(product, count)
+    return count, None
+
+
+def packed_weight_kg(product, count):
+    """Kilograms behind a typed number, for totals on screen. None when the unit has no weight."""
+    count = Decimal(count)
+    if product.unit == Product.Unit.BAG:
+        return (product.unit_weight_kg or Decimal("0")) * count
+    if product.unit == Product.Unit.KG and product.package_kg:
+        return product.package_kg * count
+    if product.unit == Product.Unit.KG:
+        return count
+    return None
+
+
+def counts_in_sacks(product):
+    return product.unit == Product.Unit.BAG or (product.unit == Product.Unit.KG and bool(product.package_kg))
+
+
 def sack_pieces(product, quantity, bags):
     """How many empty sacks a packed output consumes. Bag stock uses its quantity once."""
     if product is None or not product.sack_id:

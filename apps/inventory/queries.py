@@ -97,3 +97,32 @@ def on_hand_weight_kg(product, location=None):
         return Decimal("0")
     return total
 
+
+
+def stock_location(product, warehouse=None):
+    """The storage place that holds most of this product now, or None when nothing is on hand."""
+    rows = StockMove.objects.filter(product=product, location__active=True, location__warehouse__active=True)
+    if warehouse is not None:
+        rows = rows.filter(location__warehouse=warehouse)
+    best = (
+        rows.values("location_id")
+        .annotate(total=Sum("qty_delta"))
+        .filter(total__gt=0)
+        .order_by("-total", "location_id")
+        .first()
+    )
+    if best is None:
+        return None
+    from apps.inventory.models import StorageLocation
+
+    return StorageLocation.objects.select_related("warehouse").get(pk=best["location_id"])
+
+
+def on_hand(products):
+    """Quantity and sacks on hand per product id, summed over all places."""
+    rows = (
+        StockMove.objects.filter(product__in=products)
+        .values("product_id")
+        .annotate(quantity=Sum("qty_delta"), bags=Sum("bags_delta"))
+    )
+    return {row["product_id"]: (row["quantity"] or Decimal("0"), row["bags"]) for row in rows}

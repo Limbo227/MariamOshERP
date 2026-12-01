@@ -8,7 +8,7 @@
     <form method="post" action="{% url 'warehouse_toggle' warehouse.pk %}">{% csrf_token %}<button class="btn-ghost">{% if warehouse.active %}Отключить{% else %}Включить{% endif %}</button></form>
     <a class="btn-primary" href="{% url 'location_create' %}?warehouse={{ warehouse.pk }}">Добавить место</a>
   </div>
-  <p class="mb-4 text-sm text-slate-600">{{ warehouse.get_kind_display }}. Код {{ warehouse.code }}. Категория: {% if warehouse.category %}{{ warehouse.category.name }}{% else %}все{% endif %}.</p>
+  <p class="mb-4 text-sm text-slate-600">Код {{ warehouse.code }}. Тип номенклатуры: {% if warehouse.category %}{{ warehouse.category.name }} ({{ warehouse.category.get_kind_display|lower }}){% else %}любые типы{% endif %}.</p>
   <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
     <table class="min-w-full text-sm">
       <thead class="bg-slate-50 text-left text-slate-500"><tr><th class="px-3 py-2 font-medium">Место хранения</th><th class="px-3 py-2 font-medium">Состояние</th></tr></thead>

@@ -1,22 +1,27 @@
 {% extends "ui/shell.html" %}
-{% block title %}Категории — Мариам-Ош ERP{% endblock %}
-{% block breadcrumb %}Справочники / Категории{% endblock %}
-{% block heading %}Категории товаров{% endblock %}
+{% block title %}Типы номенклатуры — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Справочники / Типы номенклатуры{% endblock %}
+{% block heading %}Типы номенклатуры{% endblock %}
 {% block content %}
-  <p class="mb-4 max-w-3xl text-sm text-slate-600">Категория группирует товары. Склад с этой категорией принимает только такие товары. Склад без категории принимает все.</p>
-  <p class="mb-4"><a class="btn-primary" href="{% url 'category_create' %}">Новая категория</a></p>
+  <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <p class="max-w-3xl text-sm text-slate-600">Один список типов для всей системы: карточка товара, склады, остатки и отборы берут тип отсюда. Список можно пополнять. «Как учитывается» решает, в чём считать товар и как его покупать: зерно — по договору вагонами, сырьё и тара — обычным заказом, готовая продукция — выпуском и продажей.</p>
+    <a class="btn-primary" href="{% url 'category_create' %}">Новый тип</a>
+  </div>
   <div class="card overflow-x-auto">
     <table class="data-table">
-      <thead class="bg-slate-50"><tr><th>Название</th><th>Код</th><th>Состояние</th><th class="text-right">Действия</th></tr></thead>
+      <thead><tr><th>Название</th><th>Как учитывается</th><th class="text-right">Товаров</th><th>Код</th><th>Состояние</th><th><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>
         {% for row in page %}
-          <tr>
-            <td><a class="underline" href="{% url 'category_edit' row.pk %}">{{ row.name }}</a></td>
-            <td>{{ row.code }}</td>
-            <td>{% if row.active %}Действует{% else %}Отключена{% endif %}</td>
-            <td>{% url 'category_edit' row.pk as edit_url %}{% url 'category_delete' row.pk as delete_url %}{% include "ui/_actions.html" with edit=edit_url delete=delete_url confirm="Удалить категорию? Если в ней уже есть товары, удалить не получится." %}</td>
+          {% url 'category_edit' row.pk as edit_url %}
+          <tr data-href="{{ edit_url }}">
+            <td><a class="font-medium text-accent-ink underline" href="{{ edit_url }}">{{ row.name }}</a></td>
+            <td>{{ row.get_kind_display }}</td>
+            <td class="text-right tabular-nums">{{ row.product_count }}</td>
+            <td class="text-slate-500">{{ row.code }}</td>
+            <td>{% if row.active %}<span class="badge badge-ok">Действует</span>{% else %}<span class="badge">Отключён</span>{% endif %}</td>
+            <td class="text-right">{% url 'category_delete' row.pk as delete_url %}{% url 'category_toggle' row.pk as toggle_url %}{% if row.active %}{% include "ui/_row_menu.html" with open=edit_url toggle=toggle_url toggle_label="Отключить" delete=delete_url confirm="Удалить тип? Если у него есть товары или склады, удалить не получится." %}{% else %}{% include "ui/_row_menu.html" with open=edit_url toggle=toggle_url toggle_label="Включить" delete=delete_url confirm="Удалить тип? Если у него есть товары или склады, удалить не получится." %}{% endif %}</td>
           </tr>
-        {% empty %}<tr><td colspan="4" class="px-3 py-8 text-center text-slate-500">Категорий нет.</td></tr>{% endfor %}
+        {% empty %}<tr><td colspan="6" class="px-3 py-8 text-center text-slate-500">Типов нет. <a class="underline" href="{% url 'category_create' %}">Создать первый тип</a></td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

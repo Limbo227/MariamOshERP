@@ -19,7 +19,7 @@
         {% for row in orders %}<option value="{{ row.pk }}" {% if order and order.pk == row.pk %}selected{% endif %}>{{ row.document.number }} — {{ row.supplier.name }}{% if row.ui_products %}: {{ row.ui_products }}{% endif %}</option>{% endfor %}
       </select>
     </label>
-    <button class="min-h-11 rounded-md border border-slate-300 px-4 text-sm">Показать</button>
+    <button class="btn-ghost">Показать</button>
   </form>
   {% if order and form %}
     {% if context %}

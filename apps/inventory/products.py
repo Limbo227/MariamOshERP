@@ -19,10 +19,11 @@ def ensure_reference_units():
 
 
 @transaction.atomic
-def save_category(*, name, code="", description="", active=True, category=None, actor=None):
+def save_category(*, name, code="", description="", active=True, kind=None, category=None, actor=None):
+    """Save a type (тип номенклатуры). ``kind`` is how its goods are counted; it is fixed once products exist."""
     name = (name or "").strip()
     if not name:
-        raise ValidationError("Укажите название категории.")
+        raise ValidationError("Укажите название типа.")
     created = category is None
     if created:
         category = ProductCategory(
@@ -36,6 +37,8 @@ def save_category(*, name, code="", description="", active=True, category=None, 
     category.name = name
     category.description = description or ""
     category.active = active
+    if kind:
+        category.kind = kind
     category.save()
     write_audit(
         action=AuditEntry.Action.CREATED if created else AuditEntry.Action.UPDATED,
@@ -57,7 +60,7 @@ def deactivate_category(category, *, actor=None):
         actor=actor,
         target_type="product_category",
         target_id=category.pk,
-        detail="Категория отключена.",
+        detail="Тип номенклатуры отключён.",
     )
     return category
 

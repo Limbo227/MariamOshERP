@@ -5,9 +5,24 @@
 {% block heading %}{% if order.contract_id %}Спецификация №{{ order.specification_number }} · договор {{ order.contract.number }}{% else %}Заказ {{ order.document.number }}{% endif %}{% if reversed %} <span class="chip bg-red-100 align-middle text-red-800">Отменена</span>{% endif %}{% endblock %}
 {% block content %}
   {% include "ui/_buying_tabs.html" %}
-  <div class="mb-3 flex flex-wrap items-center gap-2">
-    <a class="text-sm text-teal-800 underline" href="{{ back_url }}">Назад</a>
-    {% url 'purchase_edit' order.pk as edit_url %}{% url 'purchase_delete' order.pk as delete_url %}{% if order.contract_id %}{% include "ui/_actions.html" with big=1 edit=edit_url delete=delete_url confirm="Удалить спецификацию? Если есть поставки или приёмки, удалить не получится." %}{% else %}{% include "ui/_actions.html" with big=1 edit=edit_url delete=delete_url confirm="Удалить заказ? Если по нему уже была приёмка, удалить не получится." %}{% endif %}
+  {% if reversed %}
+    {% include "ui/_doc_bar.html" with form_id="" state=state close_url=back_url note="Документ отменён и остаётся в журнале. Изменить его нельзя." %}
+  {% else %}
+    {% include "ui/_doc_bar.html" with form_id="purchase-form" state=state close_url=back_url post_label="Сохранить и закрыть" post_confirm="Сохранить изменения? Склад и долг от этого не меняются." %}
+  {% endif %}
+  <div class="card mb-4 max-w-3xl">
+    <form method="post" id="purchase-form" class="space-y-4 p-5">
+      {% csrf_token %}
+      <fieldset class="space-y-4" {% if reversed %}disabled{% endif %}>
+        {% include "ui/_form_fields.html" %}
+      </fieldset>
+      {% if not reversed %}
+        <div class="flex flex-wrap gap-2">
+          <button name="action" value="post" class="btn-primary" data-confirm="Сохранить изменения? Склад и долг от этого не меняются.">Сохранить и закрыть</button>
+          <a class="btn-ghost" href="{{ back_url }}">Закрыть</a>
+        </div>
+      {% endif %}
+    </form>
   </div>
   <div class="mb-4 flex flex-wrap items-center gap-2">
     {% if order.operational_status == "COMPLETED" %}

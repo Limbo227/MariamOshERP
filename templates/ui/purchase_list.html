@@ -23,9 +23,9 @@
           <option value="reversed" {% if status == "reversed" %}selected{% endif %}>Отменённые</option>
         </select>
       </label>
-      <button class="min-h-11 rounded-md border border-slate-300 px-4 text-sm">Найти</button>
+      <button class="btn-ghost">Найти</button>
     </form>
-    <a class="inline-flex min-h-11 items-center rounded-md bg-slate-900 px-4 text-sm text-white" href="{% url 'purchase_create' %}">Новая закупка</a>
+    <a class="btn-primary" href="{% url 'purchase_create' %}">Новая закупка</a>
   </div>
   <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
     <table class="min-w-full text-sm">
@@ -46,7 +46,7 @@
             <td class="px-3 py-2 text-right tabular-nums">{{ order.fig.accepted_qty|qty }}</td>
             <td class="px-3 py-2 text-right tabular-nums">{{ order.fig.accepted_amount|money }}</td>
             <td class="px-3 py-2">{% if order.fig and order.document.reversal %}Отменена{% else %}Проведена{% endif %}</td>
-            <td class="px-3 py-2">{% url 'purchase_edit' order.pk as edit_url %}{% if order.contract_id %}{% url 'purchase_delete' order.pk as delete_url %}{% include "ui/_actions.html" with edit=edit_url delete=delete_url confirm="Удалить спецификацию? Если есть поставки или приёмки, удаление будет отклонено." %}{% else %}{% include "ui/_actions.html" with edit=edit_url %}{% endif %}</td>
+            <td class="px-3 py-2">{% url 'purchase_detail' order.pk as open_url %}{% url 'purchase_delete' order.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить документ? Если по нему уже есть поставки, приёмки или расходы, удалить не получится." %}</td>
           </tr>
         {% empty %}<tr><td colspan="12" class="px-3 py-8 text-center text-slate-500">Закупок нет.</td></tr>{% endfor %}
       </tbody>

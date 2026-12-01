@@ -1,13 +1,15 @@
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from apps.finance.models import CashOperation, ExpenseCategory
 from apps.finance.services import deactivate_expense_category, save_expense_category
-from apps.inventory.models import ProductCategory
+from apps.inventory.models import ItemKind, ProductCategory
 from apps.inventory.products import deactivate_category, list_units, save_category
 from apps.procurement.models import DeliveryTerm, RailwayStation
 from apps.procurement.services import save_delivery_term, save_station
@@ -16,10 +18,32 @@ from apps.ui.http import erp_page, error_text, pager
 
 
 class CategoryForm(StyledForm):
-    name = forms.CharField(label="Название")
-    code = forms.CharField(label="Код", required=False)
+    """Тип номенклатуры: the one list used by products, warehouses and filters."""
+
+    name = forms.CharField(label="Название", help_text="Например: Зерно, Мука, Отруби, Мешки, Запчасти.")
+    kind = forms.ChoiceField(
+        label="Как учитывается",
+        choices=ItemKind.choices,
+        initial=ItemKind.RAW,
+        required=False,
+        help_text=(
+            "Зерно — покупается по договору и спецификации, вагонами, в кг. "
+            "Сырьё и материалы — обычным заказом, в кг, литрах или штуках. "
+            "Тара и упаковка — обычным заказом, в штуках. "
+            "Готовая продукция — выпуск и продажа, в мешках или кг."
+        ),
+    )
+    code = forms.CharField(label="Код", required=False, help_text="Можно не заполнять — подставится сам.")
     description = forms.CharField(label="Описание", required=False, widget=forms.Textarea)
     active = forms.BooleanField(label="Действует", required=False, initial=True)
+
+    def __init__(self, *args, category=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if category is not None and category.products.exists():
+            self.fields["kind"].disabled = True
+            self.fields["kind"].help_text = (
+                "У типа уже есть товары, поэтому способ учёта не меняется. Нужен другой — создайте новый тип."
+            )
 
 
 class StationForm(StyledForm):
@@ -65,9 +89,16 @@ def directory_home(request):
     )
 
 
+_TYPE_NOTE = (
+    "Один список типов для всей системы: его видят карточка товара, склады, остатки и отборы. "
+    "«Как учитывается» решает, в чём считать товар и как его покупать."
+)
+
+
 @erp_page
 def category_list(request):
-    page, query = pager(request, ProductCategory.objects.order_by("name"))
+    qs = ProductCategory.objects.annotate(product_count=Count("products")).order_by("name")
+    page, query = pager(request, qs)
     return render(request, "ui/category_list.html", {"page": page, "query": query})
 
 
@@ -77,22 +108,28 @@ def category_create(request):
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
-            save_category(
+            category = save_category(
                 name=data["name"],
                 code=data.get("code") or "",
                 description=data.get("description") or "",
                 active=_checked(data.get("active")),
+                kind=data.get("kind") or ItemKind.RAW,
                 actor=request.user,
             )
         except ValidationError as exc:
             form.add_error(None, error_text(exc))
         else:
-            messages.success(request, "Категория сохранена.")
+            messages.success(request, f"Тип «{category.name}» сохранён.")
             back = request.GET.get("next", "")
             if url_has_allowed_host_and_scheme(back, allowed_hosts={request.get_host()}) and back.startswith("/"):
-                return redirect(back)
+                joiner = "&" if "?" in back else "?"
+                return redirect(f"{back}{joiner}type={category.pk}")
             return redirect("category_list")
-    return render(request, "ui/directory_form.html", {"form": form, "heading": "Новая категория", "cancel": "category_list"})
+    return render(
+        request,
+        "ui/directory_form.html",
+        {"form": form, "heading": "Новый тип номенклатуры", "cancel": "category_list", "note": _TYPE_NOTE},
+    )
 
 
 @erp_page
@@ -100,11 +137,12 @@ def category_edit(request, pk):
     category = get_object_or_404(ProductCategory, pk=pk)
     initial = {
         "name": category.name,
+        "kind": category.kind,
         "code": category.code,
         "description": category.description,
         "active": category.active,
     }
-    form = CategoryForm(request.POST or None, initial=None if request.method == "POST" else initial)
+    form = CategoryForm(request.POST or None, initial=initial, category=category)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
@@ -113,18 +151,26 @@ def category_edit(request, pk):
                 code=data.get("code") or category.code,
                 description=data.get("description") or "",
                 active=_checked(data.get("active")),
+                kind=data.get("kind") or category.kind,
                 category=category,
                 actor=request.user,
             )
         except ValidationError as exc:
             form.add_error(None, error_text(exc))
         else:
-            messages.success(request, "Категория сохранена.")
+            messages.success(request, f"Тип «{data['name']}» сохранён.")
             return redirect("category_list")
     return render(
         request,
         "ui/directory_form.html",
-        {"form": form, "heading": category.name, "cancel": "category_list"},
+        {
+            "form": form,
+            "heading": f"Тип номенклатуры: {category.name}",
+            "cancel": "category_list",
+            "note": _TYPE_NOTE,
+            "delete_url": reverse("category_delete", args=[category.pk]),
+            "delete_confirm": "Удалить тип? Если у него есть товары или склады, удалить не получится.",
+        },
     )
 
 
@@ -135,7 +181,7 @@ def category_toggle(request, pk):
     try:
         if category.active:
             deactivate_category(category, actor=request.user)
-            messages.success(request, "Категория отключена.")
+            messages.success(request, f"Тип «{category.name}» отключён.")
         else:
             save_category(
                 name=category.name,
@@ -145,7 +191,7 @@ def category_toggle(request, pk):
                 category=category,
                 actor=request.user,
             )
-            messages.success(request, "Категория включена.")
+            messages.success(request, f"Тип «{category.name}» включён.")
     except ValidationError as exc:
         messages.error(request, error_text(exc))
     return redirect("category_list")

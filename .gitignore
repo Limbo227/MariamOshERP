@@ -20,3 +20,5 @@ docs/~$*.xlsx
 docs/*.xlsx
 docs/Bank/
 
+docs/Supply/
+docs/Kassa_Bank_deposits.csv

@@ -9,19 +9,57 @@ from apps.core.models import FrozenLine, LedgerRow
 DEFAULT_LOCATION_NAME = "Основное"
 
 
+class ItemKind(models.TextChoices):
+    """How goods of a type are counted and bought. Fixed in code because posting depends on it."""
+
+    GRAIN = "GRAIN", "Зерно (по договору, вагонами)"
+    RAW = "RAW", "Сырьё и материалы"
+    PACKAGING = "PACKAGING", "Тара и упаковка"
+    FINISHED = "FINISHED", "Готовая продукция"
+
+
 class ProductCategory(models.Model):
-    """A name the user gives to a group of products. It does not change posting rules."""
+    """Тип номенклатуры: one list the user keeps for products, warehouses and filters.
+
+    The table keeps its old name. Each type says how its goods are counted (``kind``);
+    every product of the type follows that rule.
+    """
 
     name = models.CharField("Название", max_length=80)
     code = models.CharField("Код", max_length=40, unique=True)
-    active = models.BooleanField("Активна", default=True)
+    kind = models.CharField("Как учитывается", max_length=12, choices=ItemKind.choices, default=ItemKind.RAW)
+    active = models.BooleanField("Действует", default=True)
     description = models.TextField("Описание", blank=True)
 
     class Meta:
         db_table = "product_category"
         ordering = ["name"]
-        verbose_name = "Категория товара"
-        verbose_name_plural = "Категории товаров"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(kind__in=["GRAIN", "RAW", "PACKAGING", "FINISHED"]), name="product_type_kind"
+            ),
+        ]
+        verbose_name = "Тип номенклатуры"
+        verbose_name_plural = "Типы номенклатуры"
+
+    def clean(self):
+        self.name = (self.name or "").strip()
+        if not self.name:
+            raise ValidationError("Укажите название типа.")
+        if self.pk:
+            previous = ProductCategory.objects.filter(pk=self.pk).values_list("kind", flat=True).first()
+            if previous is not None and previous != self.kind and self.products.exists():
+                raise ValidationError(
+                    f"У типа «{self.name}» уже есть товары, поэтому «как учитывается» не меняется. "
+                    "Создайте новый тип."
+                )
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+        # Warehouses limited to this type follow it: finished goods or raw side.
+        side = Warehouse.Kind.FINISHED if self.kind == ItemKind.FINISHED else Warehouse.Kind.RAW
+        Warehouse.objects.filter(category=self).exclude(kind=side).update(kind=side)
 
     def __str__(self):
         return self.name
@@ -49,13 +87,8 @@ class Product(models.Model):
         L = "L", "литр"
         BAG = "BAG", "мешок"
 
-    class Kind(models.TextChoices):
-        """What the product is for. Decides which units the form offers and where it may be bought."""
-
-        GRAIN = "GRAIN", "Зерно (по договору, вагонами)"
-        RAW = "RAW", "Сырьё и материалы"
-        PACKAGING = "PACKAGING", "Тара и упаковка"
-        FINISHED = "FINISHED", "Готовая продукция"
+    # How the product is counted and bought. It always equals the kind of its type.
+    Kind = ItemKind
 
     KIND_UNITS = {
         Kind.GRAIN: (Unit.KG,),
@@ -66,14 +99,14 @@ class Product(models.Model):
 
     sku = models.CharField("Код", max_length=40, unique=True)
     name = models.CharField("Название", max_length=160)
-    kind = models.CharField("Тип", max_length=12, choices=Kind.choices, default=Kind.RAW)
+    kind = models.CharField("Как учитывается", max_length=12, choices=ItemKind.choices, default=ItemKind.RAW)
     category = models.ForeignKey(
         ProductCategory,
         null=True,
         blank=False,
         on_delete=models.PROTECT,
         related_name="products",
-        verbose_name="Категория",
+        verbose_name="Тип",
     )
     unit = models.CharField("Единица", max_length=8, choices=Unit.choices, default=Unit.KG)
     unit_weight_kg = models.DecimalField(
@@ -117,7 +150,8 @@ class Product(models.Model):
     def clean(self):
         self._prepare_identity()
         if self.category_id is None:
-            raise ValidationError("Укажите категорию товара.")
+            raise ValidationError("Укажите тип товара.")
+        self.kind = self.category.kind
         if not UnitOfMeasure.objects.filter(code=self.unit, active=True).exists():
             raise ValidationError("Неизвестная единица измерения.")
         if self.sack_id and self.pk and self.sack_id == self.pk:
@@ -133,7 +167,7 @@ class Product(models.Model):
             locked = ("category_id", "unit", "package_kg", "sack_id", "unit_weight_kg")
             if any(getattr(previous, field) != getattr(self, field) for field in locked):
                 raise ValidationError(
-                    "У товара с движениями нельзя менять категорию, единицу, массу единицы, фасовку или мешок."
+                    "У товара с движениями нельзя менять тип, единицу, массу единицы, фасовку или мешок."
                 )
 
     def _prepare_identity(self):
@@ -171,14 +205,14 @@ class Warehouse(models.Model):
 
     code = models.SlugField("Код", unique=True)
     name = models.CharField("Название", max_length=80)
-    kind = models.CharField("Тип", max_length=8, choices=Kind.choices)
+    kind = models.CharField("Сырьё или готовая продукция", max_length=8, choices=Kind.choices, default=Kind.RAW)
     category = models.ForeignKey(
         ProductCategory,
         null=True,
         blank=True,
         on_delete=models.PROTECT,
         related_name="warehouses",
-        verbose_name="Категория",
+        verbose_name="Тип номенклатуры",
     )
     active = models.BooleanField("Активен", default=True)
 
@@ -190,6 +224,12 @@ class Warehouse(models.Model):
         verbose_name_plural = "Склады"
 
     def save(self, *args, **kwargs):
+        # The side (raw / finished goods) follows the type the warehouse takes; nobody picks it twice.
+        if self.category_id:
+            finished = self.category.kind == ItemKind.FINISHED
+            self.kind = self.Kind.FINISHED if finished else self.Kind.RAW
+        elif not self.kind:
+            self.kind = self.Kind.RAW
         super().save(*args, **kwargs)
         from apps.inventory.services import ensure_default_location
 

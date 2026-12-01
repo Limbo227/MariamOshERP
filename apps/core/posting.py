@@ -340,3 +340,76 @@ def delete_draft_document(document, *, actor=None):
     )
     with lifecycle():
         document.delete()
+
+
+def _debt_items(document):
+    """Open items of this document that are a debt someone pays: a receipt we owe, a sale they owe, an advance issued."""
+    from apps.finance.models import OpenItem
+
+    return document.open_items.filter(
+        Q(lane=OpenItem.Lane.PAYABLE, side=OpenItem.Side.WE_OWE)
+        | Q(lane=OpenItem.Lane.RECEIVABLE, side=OpenItem.Side.THEY_OWE)
+        | Q(lane=OpenItem.Lane.ACCOUNTABLE, side=OpenItem.Side.THEY_OWE)
+    )
+
+
+def deletion_blocker(document, *, ignore=()):
+    """The document that already closed this document's debt, or None.
+
+    A receipt, a delivery or a sale that someone has paid stays: deleting it would
+    leave that payment hanging. A payment itself may go; the debts it closed reopen.
+    ``ignore`` holds documents that are deleted together with this one.
+    """
+    from apps.finance.models import Allocation
+
+    ids = list(_debt_items(document).values_list("pk", flat=True))
+    if not ids:
+        return None
+    ignored = {doc.pk if hasattr(doc, "pk") else doc for doc in ignore}
+    rows = (
+        Allocation.objects.filter(
+            Q(we_owe_id__in=ids) | Q(they_owe_id__in=ids),
+            reversal_of__isnull=True,
+            reversal__isnull=True,
+        )
+        .exclude(document=document)
+        .exclude(document_id__in=ignored)
+        .select_related("document")
+        .order_by("pk")
+    )
+    row = rows.first()
+    return row.document if row else None
+
+
+def _deleting(exc):
+    """Unpost messages talk about «отменить выполнение»; when the user deletes, say «удалить»."""
+    texts = [text.replace("Нельзя отменить выполнение", "Нельзя удалить") for text in exc.messages]
+    return ValidationError(texts)
+
+
+@transaction.atomic
+def delete_document(document, *, actor=None, ignore=()):
+    """Delete a document the way 1C does: its stock, money and debt go away with it.
+
+    Refused when the result would break another document: stock already used later,
+    money already spent, a debt already paid by someone else, or a cancelled document.
+    """
+    document = Document.objects.select_for_update().get(pk=document.pk)
+    if document.kind == Document.Kind.REVERSAL:
+        raise ValidationError("Запись отмены не удаляется.")
+    if Document.objects.filter(reverses=document).exists():
+        raise ValidationError(
+            f"Документ {document.number} отменён и остаётся в журнале для истории. Удалить его нельзя."
+        )
+    other = deletion_blocker(document, ignore=ignore)
+    if other is not None:
+        raise ValidationError(
+            f"Документ {document.number} нельзя удалить: его сумму уже закрыл документ {other.number} "
+            f"({other.get_kind_display().lower()}). Сначала удалите или измените {other.number}."
+        )
+    try:
+        if document.state == Document.State.POSTED:
+            unpost_document(document, actor=actor, detail="Документ удаляется.")
+        delete_draft_document(document, actor=actor)
+    except ValidationError as exc:
+        raise _deleting(exc) from exc

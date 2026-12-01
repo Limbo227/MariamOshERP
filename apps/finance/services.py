@@ -324,6 +324,7 @@ def record_money(
     order=None,
     shipment=None,
     expense_category=None,
+    sale=None,
 ):
     require_active(operation)
     require_active(account)
@@ -357,6 +358,8 @@ def record_money(
         order, shipment = _expense_link(order, shipment)
     elif order is not None or shipment is not None:
         raise ValidationError("Закупку и поставку указывают только у расхода.")
+    if sale is not None and account.currency != Currency.KGS:
+        raise ValidationError("Оплата продажи принимается на счёт в сомах.")
     if effect == CashOperation.Effect.ACCOUNTABLE_RETURN:
         held = _accountable_remaining(party, account.currency)
         if amount > held:
@@ -403,6 +406,7 @@ def record_money(
         order=order,
         shipment=shipment,
         expense_category=expense_category,
+        sale=sale,
     )
     locked = lock_accounts([account] if counter_account is None else [account, counter_account])
     account = locked[account.pk]
@@ -748,3 +752,138 @@ def deactivate_expense_category(category, *, actor=None):
         detail="Категория расхода отключена.",
     )
     return category
+
+
+# Operations whose documents are changed on their own form. Accountable advances have no form yet.
+EDITABLE_EFFECTS = (
+    CashOperation.Effect.PAY_PARTY,
+    CashOperation.Effect.RECEIVE_FROM_PARTY,
+    CashOperation.Effect.PAY_EXPENSE,
+    CashOperation.Effect.SHIPMENT_EXPENSE,
+    CashOperation.Effect.TRANSFER,
+    CashOperation.Effect.CONVERT,
+)
+
+
+def money_edit_blocker(money):
+    """Why this money document cannot be changed on its form, or an empty string."""
+    if Document.objects.filter(reverses=money.document).exists():
+        return "Документ отменён и остаётся в журнале. Изменить его нельзя."
+    if money.sale_id:
+        return f"Эта оплата принята в продаже {money.sale.document.number}. Измените её в продаже."
+    if money.operation.effect not in EDITABLE_EFFECTS:
+        return "Подотчётные документы меняются удалением и новой записью."
+    if money.operation.effect == CashOperation.Effect.PAY_EXPENSE and money.party_id:
+        return "Подтверждённый подотчётный расход меняется удалением и новой записью."
+    return ""
+
+
+@transaction.atomic
+def update_money(
+    money,
+    *,
+    account,
+    amount,
+    effective_date,
+    note="",
+    operation=None,
+    party=None,
+    counter_account=None,
+    destination_amount=None,
+    external_reference="",
+    order=None,
+    shipment=None,
+    expense_category=None,
+    allocations=None,
+    actor=None,
+):
+    """Change a posted money document and post it again under the same number.
+
+    Same checks as a new document. A supplier payment closes debts again: the named
+    orders, otherwise the oldest first. A customer payment closes the oldest sales first.
+    """
+    from apps.core.posting import unpost_document
+
+    money = (
+        MoneyDocument.objects.select_related("document", "operation", "sale__document")
+        .select_for_update(of=("self",))
+        .get(pk=money.pk)
+    )
+    reason = money_edit_blocker(money)
+    if reason:
+        raise ValidationError(reason)
+    operation = operation or money.operation
+    if operation.effect != money.operation.effect:
+        raise ValidationError("Вид операции не меняется. Удалите документ и проведите новый.")
+    require_active(operation)
+    require_active(account)
+    effect = operation.effect
+    amount = q_money(amount)
+    if amount <= 0:
+        raise ValidationError("Сумма должна быть больше нуля.")
+    if party is not None:
+        require_active(party)
+    if effect == CashOperation.Effect.PAY_PARTY and (party is None or not party.is_supplier):
+        raise ValidationError("Оплата контрагенту проводится по поставщику.")
+    if effect == CashOperation.Effect.RECEIVE_FROM_PARTY and (party is None or not party.is_customer):
+        raise ValidationError("Поступление проводится по покупателю.")
+    if effect == CashOperation.Effect.PAY_EXPENSE:
+        party = None
+        order, shipment = _expense_link(order, shipment)
+    elif effect == CashOperation.Effect.SHIPMENT_EXPENSE:
+        if expense_category is None:
+            raise ValidationError("Укажите категорию расхода.")
+        require_active(expense_category)
+        if shipment is None and order is None:
+            raise ValidationError("Укажите поставку или спецификацию.")
+        order, shipment = _expense_link(order, shipment)
+    else:
+        order, shipment, expense_category = None, None, None
+    if external_reference:
+        duplicate = MoneyDocument.objects.filter(
+            account=account, external_reference=external_reference, document__reversal__isnull=True
+        ).exclude(pk=money.pk)
+        if duplicate.exists():
+            raise ValidationError("Этот внешний номер уже проведён по счёту.")
+    rate = None
+    exchange = effect in (CashOperation.Effect.TRANSFER, CashOperation.Effect.CONVERT)
+    if exchange:
+        if counter_account is None or counter_account.pk == account.pk:
+            raise ValidationError("Укажите два разных наших счёта.")
+        require_active(counter_account)
+        if account.currency == counter_account.currency:
+            if effect == CashOperation.Effect.CONVERT:
+                raise ValidationError("Обмен нужен только для разных валют.")
+            destination_amount, rate = amount, Decimal("1")
+        else:
+            if effect == CashOperation.Effect.TRANSFER:
+                raise ValidationError("Перевод проводится между счетами одной валюты. Для разных валют нужен обмен.")
+            if destination_amount is None or q_money(destination_amount) <= 0:
+                raise ValidationError("Укажите сумму зачисления.")
+            destination_amount = q_money(destination_amount)
+            rate = q_rate(amount / destination_amount)
+    else:
+        counter_account, destination_amount = None, None
+    document = money.document
+    if document.state == Document.State.POSTED:
+        unpost_document(document, actor=actor, detail="Денежный документ изменяется.")
+    document = Document.objects.get(pk=document.pk)
+    document.effective_date = effective_date
+    document.note = note or ""
+    document.save(update_fields=["effective_date", "note"])
+    money = update_draft_money(
+        money,
+        actor=actor,
+        operation=operation,
+        account=account,
+        amount=amount,
+        party=party,
+        counter_account=counter_account,
+        destination_amount=destination_amount,
+        rate=rate,
+        external_reference=external_reference or "",
+        order=order,
+        shipment=shipment,
+        expense_category=expense_category,
+    )
+    return repost_money_document(money, actor=actor, allocations=allocations or None, fifo=None)

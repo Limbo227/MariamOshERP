@@ -287,10 +287,12 @@ def record_issue(*, customer, warehouse, effective_date, lines, note="", actor=N
 
 
 @transaction.atomic
-def repost_receipt(receipt, *, actor=None):
+def repost_receipt(receipt, *, actor=None, take_advances=False):
+    """Post a draft receipt again. ``take_advances`` closes its debt from the supplier's advance first,
+    the same way a new receipt does."""
     from apps.core.models import Party
     from apps.finance.models import OpenItem
-    from apps.finance.services import add_open_item
+    from apps.finance.services import add_open_item, apply_supplier_advances
     from apps.procurement.models import PurchaseLine, Shipment
 
     document = Document.objects.select_for_update().get(pk=receipt.document_id)
@@ -337,6 +339,9 @@ def repost_receipt(receipt, *, actor=None):
             order=order,
             currency=order.currency,
         )
+    if take_advances:
+        for currency in sorted({orders[order_id].currency for order_id in totals}):
+            apply_supplier_advances(document, receipt.supplier, currency)
     post_document(document, snapshot={"repost": True, "payables": {str(key): amount for key, amount in totals.items()}})
     return receipt
 
@@ -370,3 +375,43 @@ def repost_issue(issue, *, actor=None):
         add_stock(document, line.product, line.location, -line.quantity, None if line.bags is None else -line.bags)
     post_document(document, snapshot={"repost": True})
     return issue
+
+
+@transaction.atomic
+def update_receipt(receipt, *, warehouse, effective_date, quantity, bags=None, note="", actor=None):
+    """Change a posted receipt of an ordinary order and post it again under the same number.
+
+    Stock and supplier debt are taken off and written again. An advance that had
+    closed this debt is taken again, oldest first, as when the receipt was made.
+    """
+    from apps.core.posting import refuse_shipment_receipt, unpost_document
+
+    receipt = GoodsReceipt.objects.select_related("document", "supplier").get(pk=receipt.pk)
+    document = receipt.document
+    refuse_shipment_receipt(document)
+    if Document.objects.filter(reverses=document).exists():
+        raise ValidationError("Приёмка отменена и остаётся в журнале. Изменить её нельзя.")
+    lines = list(receipt.lines.all())
+    if len(lines) != 1:
+        raise ValidationError("Эта приёмка из нескольких строк. Её можно только удалить и провести заново.")
+    require_active(warehouse)
+    quantity = q_qty(quantity)
+    if quantity <= 0:
+        raise ValidationError("Количество должно быть больше нуля.")
+    if document.state == Document.State.POSTED:
+        unpost_document(document, actor=actor, detail="Приёмка изменяется.")
+    document = Document.objects.get(pk=document.pk)
+    document.effective_date = effective_date
+    document.note = note or ""
+    document.save(update_fields=["effective_date", "note"])
+    # A draft receipt may move to another warehouse; the model refuses edits only once posted.
+    GoodsReceipt.objects.filter(pk=receipt.pk).update(warehouse=warehouse)
+    line = ReceiptLine.objects.select_related("receipt__document", "receipt__warehouse", "location").get(pk=lines[0].pk)
+    if line.location.warehouse_id != warehouse.pk:
+        line.location = resolve_location(warehouse)
+    line.quantity = quantity
+    line.bags = bags
+    line.save()
+    receipt = GoodsReceipt.objects.select_related("document", "supplier").get(pk=receipt.pk)
+    repost_receipt(receipt, actor=actor, take_advances=True)
+    return receipt

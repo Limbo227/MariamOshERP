@@ -20,10 +20,15 @@ from apps.finance.models import (
     OpenItem,
 )
 from apps.finance.queries import item_remaining, money_balance, supplier_balances
-from apps.finance.services import record_money, record_shipment_expense
+from apps.finance.services import (
+    money_edit_blocker,
+    record_money,
+    record_shipment_expense,
+    update_money,
+)
 from apps.procurement.models import PurchaseOrder, Shipment
 from apps.ui.fields import StyledForm, date_field, money_field
-from apps.ui.formatting import format_rate
+from apps.ui.formatting import format_money, format_rate
 from apps.ui.http import cancel_request, erp_page, error_text, show_cancelled, without_cancelled
 
 
@@ -512,8 +517,67 @@ def expense_create(request):
     return render(request, "ui/expense_form.html", {"form": form})
 
 
+# Each kind of money document opens in the form it is made with.
+MONEY_FORMS = {
+    CashOperation.Effect.PAY_PARTY: PaymentForm,
+    CashOperation.Effect.RECEIVE_FROM_PARTY: CustomerReceiptForm,
+    CashOperation.Effect.PAY_EXPENSE: ExpenseForm,
+    CashOperation.Effect.SHIPMENT_EXPENSE: ShipmentExpenseForm,
+    CashOperation.Effect.TRANSFER: TransferForm,
+    CashOperation.Effect.CONVERT: ConvertForm,
+}
+
+
+def _money_initial(money):
+    document = money.document
+    effect = money.operation.effect
+    initial = {
+        "account": money.account_id,
+        "amount": money.amount,
+        "effective_date": document.effective_date,
+        "note": document.note,
+        "external_reference": money.external_reference,
+    }
+    if effect == CashOperation.Effect.PAY_PARTY:
+        initial["supplier"] = money.party_id
+    elif effect == CashOperation.Effect.RECEIVE_FROM_PARTY:
+        initial["party"] = money.party_id
+    elif effect == CashOperation.Effect.PAY_EXPENSE:
+        initial.update({"operation": money.operation_id, "order": money.order_id, "shipment": money.shipment_id})
+    elif effect == CashOperation.Effect.SHIPMENT_EXPENSE:
+        initial.update({"category": money.expense_category_id, "order": money.order_id, "shipment": money.shipment_id})
+    elif effect in (CashOperation.Effect.TRANSFER, CashOperation.Effect.CONVERT):
+        initial.update({"counter_account": money.counter_account_id, "destination_amount": money.destination_amount})
+    return initial
+
+
+def _payment_debts(money, supplier, account):
+    """Open debts this payment may close: the ones still open plus what this payment closes now."""
+    currency = account.currency if account is not None else money.account.currency
+    rows = {row["order"].pk: row for row in _open_debts(supplier, currency)} if supplier else {}
+    if supplier is not None and supplier.pk == money.party_id:
+        own = (
+            Allocation.objects.filter(document=money.document, reversal_of__isnull=True, reversal__isnull=True)
+            .select_related("we_owe__order__document", "we_owe__order__contract")
+            .order_by("pk")
+        )
+        for allocation in own:
+            order = allocation.we_owe.order
+            if order is None or allocation.we_owe.currency != currency:
+                continue
+            row = rows.get(order.pk)
+            if row is None:
+                row = {"order": order, "left": Decimal("0"), "currency": currency, "label": _debt_label(order)}
+                rows[order.pk] = row
+            row["left"] += allocation.amount
+            row["value"] = format_money(row.get("value_amount", Decimal("0")) + allocation.amount)
+            row["value_amount"] = row.get("value_amount", Decimal("0")) + allocation.amount
+    return sorted(rows.values(), key=lambda row: row["label"])
+
+
 @erp_page
 def money_detail(request, pk):
+    """A money document opened from the journal: its own form, ready to change or delete."""
     money = get_object_or_404(
         MoneyDocument.objects.select_related(
             "document",
@@ -525,6 +589,7 @@ def money_detail(request, pk):
             "order__contract",
             "shipment",
             "expense_category",
+            "sale__document",
         ),
         pk=pk,
     )
@@ -532,18 +597,118 @@ def money_detail(request, pk):
         reversal = money.document.reversal
     except ObjectDoesNotExist:
         reversal = None
-    moves = money.document.money_moves.select_related("account")
+    effect = money.operation.effect
+    locked = money_edit_blocker(money)
+    form_class = MONEY_FORMS.get(effect)
+    form = None
+    debts = []
+    preview = None
+    if form_class is not None and not locked:
+        form = form_class(request.POST or None, initial=_money_initial(money))
+        if effect == CashOperation.Effect.PAY_PARTY:
+            supplier = money.party
+            account = money.account
+            if request.method == "POST" and form.is_valid():
+                supplier, account = form.cleaned_data["supplier"], form.cleaned_data["account"]
+            debts = _payment_debts(money, supplier, account)
+            if request.method == "POST":
+                for row in debts:
+                    row["value"] = request.POST.get(f"alloc-order-{row['order'].pk}", "")
+        if effect == CashOperation.Effect.CONVERT and request.method == "POST":
+            preview = _convert_preview(request.POST)
+        if request.method == "POST" and request.POST.get("action") == "post" and form.is_valid():
+            data = form.cleaned_data
+            values = {
+                "account": data["account"],
+                "amount": data["amount"],
+                "effective_date": data["effective_date"],
+                "note": data.get("note") or "",
+                "external_reference": data.get("external_reference") or "",
+                "actor": request.user,
+            }
+            try:
+                if effect == CashOperation.Effect.PAY_PARTY:
+                    values["party"] = data["supplier"]
+                    values["allocations"] = _allocations(request.POST, debts) or None
+                elif effect == CashOperation.Effect.RECEIVE_FROM_PARTY:
+                    values["party"] = data["party"]
+                elif effect == CashOperation.Effect.PAY_EXPENSE:
+                    values.update(operation=data["operation"], order=data.get("order"), shipment=data.get("shipment"))
+                elif effect == CashOperation.Effect.SHIPMENT_EXPENSE:
+                    values.update(
+                        expense_category=data["category"], order=data.get("order"), shipment=data.get("shipment")
+                    )
+                elif effect == CashOperation.Effect.TRANSFER:
+                    operation = CashOperation.objects.filter(
+                        effect=CashOperation.Effect.TRANSFER,
+                        active=True,
+                        source_kind=data["account"].kind,
+                        destination_kind=data["counter_account"].kind,
+                    ).first()
+                    if operation is None:
+                        raise ValidationError("Нет операции перевода для этой пары кассы и банка.")
+                    values.update(operation=operation, counter_account=data["counter_account"])
+                elif effect == CashOperation.Effect.CONVERT:
+                    values.update(
+                        counter_account=data["counter_account"], destination_amount=data["destination_amount"]
+                    )
+                update_money(money, **values)
+            except (ValidationError, forms.ValidationError) as exc:
+                form.add_error(None, error_text(exc))
+            else:
+                messages.success(request, f"Документ {money.document.number} изменён и проведён заново.")
+                return redirect("finance_home")
+    doc_menu = []
+    if money.sale_id:
+        doc_menu.append({"label": f"Открыть продажу {money.sale.document.number}", "url": reverse("sale_detail", args=[money.sale_id])})
+    if reversal is None and not money.sale_id:
+        doc_menu += [
+            {"label": "Отменить с записью в журнале…", "url": f"{reverse('money_detail', args=[money.pk])}?cancel=1#cancel"},
+            {
+                "label": "Удалить",
+                "url": reverse("money_delete", args=[money.pk]),
+                "post": True,
+                "danger": True,
+                "confirm": "Удалить документ? Деньги вернутся на счёт, зачёт долга по нему снимется.",
+            },
+        ]
     return render(
         request,
         "ui/money_detail.html",
         {
             "money": money,
             "reversal": reversal,
-            "moves": moves,
+            "moves": money.document.money_moves.select_related("account"),
             "split": _payment_split(money),
             "today": timezone.localdate(),
+            "form": form,
+            "debts": debts,
+            "preview": preview,
+            "locked": locked,
+            "state": "cancelled" if reversal is not None else "posted",
+            "doc_menu": doc_menu,
+            "show_cancel": request.GET.get("cancel") == "1" and reversal is None and not money.sale_id,
         },
     )
+
+
+@erp_page
+@require_POST
+def money_delete(request, pk):
+    from apps.core.posting import delete_document
+
+    money = get_object_or_404(MoneyDocument.objects.select_related("document", "sale__document"), pk=pk)
+    number = money.document.number
+    if money.sale_id:
+        messages.error(request, f"Эта оплата принята в продаже {money.sale.document.number}. Измените или удалите её в продаже.")
+        return redirect("money_detail", pk)
+    try:
+        delete_document(money.document, actor=request.user)
+    except ValidationError as exc:
+        messages.error(request, error_text(exc))
+        return redirect("money_detail", pk)
+    messages.success(request, f"Документ {number} удалён: деньги вернулись на счёт, зачёт долга снят.")
+    return redirect("finance_home")
 
 
 def _payment_split(money):

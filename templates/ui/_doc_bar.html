@@ -1,0 +1,29 @@
+{% comment %}
+  The bar above every document form, the same in the whole system (1C style).
+  Params:
+    form_id    — the form the main button submits (empty: no main button, the document is read-only)
+    post_label — text of the main button, «Провести и закрыть» by default
+    post_confirm
+    save_label — a second button that saves without posting («Записать»), for drafts
+    state      — "posted", "draft" or "cancelled"
+    print_url  — printed form of the document, if it has one
+    close_url  — where «Закрыть» goes
+    doc_menu   — items for «⋮»: [{label, url, post, confirm, danger}]
+    note       — one line under the bar (why fields are locked, where to change the document)
+{% endcomment %}
+{% load ui_format %}
+<div class="doc-bar">
+  {% if form_id %}
+    <button form="{{ form_id }}" name="action" value="post" class="btn-primary"{% if post_confirm %} data-confirm="{{ post_confirm }}"{% endif %}>{% icon "check" "h-4 w-4" %}{{ post_label|default:"Провести и закрыть" }}</button>
+    {% if save_label %}<button form="{{ form_id }}" name="action" value="save" class="btn-ghost">{{ save_label }}</button>{% endif %}
+  {% endif %}
+  {% if print_url %}<a class="btn-ghost" href="{{ print_url }}">{% icon "print" "h-4 w-4" %}Печать</a>{% endif %}
+  {% if close_url %}<a class="btn-ghost" href="{{ close_url }}">Закрыть</a>{% endif %}
+  <span class="ml-auto flex items-center gap-2">
+    {% if state == "posted" %}<span class="badge badge-ok">Проведён</span>
+    {% elif state == "draft" %}<span class="badge">Черновик</span>
+    {% elif state == "cancelled" %}<span class="badge badge-bad">Отменён</span>{% endif %}
+    {% if doc_menu %}{% include "ui/_row_menu.html" with items=doc_menu open="" edit="" print="" delete="" toggle="" %}{% endif %}
+  </span>
+</div>
+{% if note %}<p class="mb-4 max-w-4xl rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 print:hidden">{{ note }}</p>{% endif %}

@@ -1,6 +1,18 @@
 from django.urls import path
 
-from apps.ui import buying, catalog, directories, flow, money, monitor, reports, stock, views
+from apps.ui import (
+    buying,
+    catalog,
+    directories,
+    flow,
+    money,
+    monitor,
+    output,
+    reports,
+    selling,
+    stock,
+    views,
+)
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
@@ -63,6 +75,17 @@ urlpatterns = [
     path("receipts/new/", flow.receipt_create, name="receipt_create"),
     path("receipts/<int:pk>/", flow.receipt_detail, name="receipt_detail"),
     path("receipts/<int:pk>/reverse/", flow.receipt_reverse, name="receipt_reverse"),
+    path("receipts/<int:pk>/delete/", flow.receipt_delete, name="receipt_delete"),
+    path("production/", output.production_list, name="production_list"),
+    path("production/new/", output.production_create, name="production_create"),
+    path("production/<int:pk>/", output.production_detail, name="production_detail"),
+    path("production/<int:pk>/delete/", output.production_delete, name="production_delete"),
+    path("sales/", selling.sale_list, name="sale_list"),
+    path("sales/new/", selling.sale_create, name="sale_create"),
+    path("sales/customer/", selling.sale_customer, name="sale_customer"),
+    path("sales/<int:pk>/", selling.sale_detail, name="sale_detail"),
+    path("sales/<int:pk>/print/", selling.sale_print, name="sale_print"),
+    path("sales/<int:pk>/delete/", selling.sale_delete, name="sale_delete"),
     path("stock/", stock.stock_list, name="stock_list"),
     path("stock/moves/", stock.move_list, name="move_list"),
     path("finance/", money.finance_home, name="finance_home"),
@@ -74,6 +97,7 @@ urlpatterns = [
     path("finance/expenses/new/", money.expense_create, name="expense_create"),
     path("finance/documents/<int:pk>/", money.money_detail, name="money_detail"),
     path("finance/documents/<int:pk>/reverse/", money.money_reverse, name="money_reverse"),
+    path("finance/documents/<int:pk>/delete/", money.money_delete, name="money_delete"),
     path("directories/", directories.directory_home, name="directory_home"),
     path("directories/categories/", directories.category_list, name="category_list"),
     path("directories/categories/new/", directories.category_create, name="category_create"),

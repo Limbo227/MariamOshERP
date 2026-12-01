@@ -184,6 +184,14 @@ class MoneyDocument(models.Model):
         related_name="money_documents",
         verbose_name="Категория расхода",
     )
+    sale = models.ForeignKey(
+        "sales.Sale",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="payments",
+        verbose_name="Продажа",
+    )
     amount = models.DecimalField("Сумма", max_digits=18, decimal_places=2)
     destination_amount = models.DecimalField("Сумма зачисления", max_digits=18, decimal_places=2, null=True, blank=True)
     rate = models.DecimalField("Курс", max_digits=30, decimal_places=12, null=True, blank=True)
@@ -226,6 +234,11 @@ class MoneyDocument(models.Model):
                 raise ValidationError("Укажите поставку или спецификацию.")
         if (self.order_id or self.shipment_id) and not expense_effect:
             raise ValidationError("Закупку и поставку указывают только у расхода.")
+        if self.sale_id:
+            if effect != CashOperation.Effect.RECEIVE_FROM_PARTY:
+                raise ValidationError("Продажу указывают только у поступления от покупателя.")
+            if self.party_id != self.sale.customer_id:
+                raise ValidationError("Оплата продажи принимается от её покупателя.")
         if self.shipment_id and self.order_id and self.shipment.order_id != self.order_id:
             raise ValidationError("Поставка относится к другой спецификации.")
         if effect in (CashOperation.Effect.PAY_PARTY, CashOperation.Effect.RECEIVE_FROM_PARTY) and not self.party_id:

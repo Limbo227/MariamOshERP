@@ -63,22 +63,27 @@ def test_workplace_covers_reference_buying_receipt_and_money(boss_client):
     post_ok(boss_client, reverse("company"), {"legal_name": "Мариам-Ош"})
     assert Organization.objects.get().legal_name == "Мариам-Ош"
 
-    post_ok(boss_client, reverse("category_create"), {"name": "Зерно", "active": "on"})
+    # One list of types: each type says how its goods are counted.
+    post_ok(boss_client, reverse("category_create"), {"name": "Зерно", "kind": "GRAIN", "active": "on"})
+    post_ok(boss_client, reverse("category_create"), {"name": "Мешки и тара", "kind": "PACKAGING", "active": "on"})
+    post_ok(boss_client, reverse("category_create"), {"name": "Премиксы", "kind": "RAW", "active": "on"})
     grain = ProductCategory.objects.get(name="Зерно")
+    sacks = ProductCategory.objects.get(name="Мешки и тара")
+    materials = ProductCategory.objects.get(name="Премиксы")
     post_ok(
         boss_client,
         reverse("product_create"),
-        {"sku": "SACK", "name": "Мешок", "category": grain.pk, "unit": "PCS", "active": "on"},
+        {"sku": "SACK", "name": "Мешок", "category": sacks.pk, "unit": "PCS", "active": "on"},
     )
     post_ok(
         boss_client,
         reverse("product_create"),
-        {"sku": "WHEAT", "name": "Пшеница", "kind": "GRAIN", "category": grain.pk, "unit": "KG", "active": "on"},
+        {"sku": "WHEAT", "name": "Пшеница", "category": grain.pk, "unit": "KG", "active": "on"},
     )
     post_ok(
         boss_client,
         reverse("product_create"),
-        {"sku": "PREMIX", "name": "Премикс", "kind": "RAW", "category": grain.pk, "unit": "KG", "active": "on"},
+        {"sku": "PREMIX", "name": "Премикс", "category": materials.pk, "unit": "KG", "active": "on"},
     )
     wheat = Product.objects.get(sku="WHEAT")
     sack = Product.objects.get(sku="SACK")
@@ -95,7 +100,7 @@ def test_workplace_covers_reference_buying_receipt_and_money(boss_client):
     post_ok(
         boss_client,
         reverse("warehouse_create"),
-        {"code": "raw", "name": "Склад сырья", "kind": "RAW", "active": "on"},
+        {"code": "raw", "name": "Склад сырья", "active": "on"},
     )
     from apps.inventory.models import Warehouse
 

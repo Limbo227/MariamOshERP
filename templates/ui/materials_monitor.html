@@ -15,7 +15,7 @@
           {% for row in suppliers %}<option value="{{ row.pk }}" {% if supplier == row.pk|stringformat:"s" %}selected{% endif %}>{{ row.name }}</option>{% endfor %}
         </select>
       </label>
-      <label class="text-sm">Категория
+      <label class="text-sm">Тип
         <select name="category" class="mt-1 block rounded-md border border-slate-300 px-3 py-2">
           <option value="">Все</option>
           {% for row in categories %}<option value="{{ row.pk }}" {% if category == row.pk|stringformat:"s" %}selected{% endif %}>{{ row.name }}</option>{% endfor %}
@@ -50,7 +50,7 @@
             <td class="text-right tabular-nums">{{ order.fig.outstanding|money }}</td>
             <td>{{ order.currency }}</td>
             <td>{% include "ui/_state_chip.html" with status=order.operational_status label=order.get_operational_status_display %}</td>
-            <td>{% url 'purchase_edit' order.pk as edit_url %}{% include "ui/_actions.html" with edit=edit_url %}</td>
+            <td>{% url 'purchase_detail' order.pk as open_url %}{% url 'purchase_delete' order.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить заказ? Если по нему уже была приёмка, удалить не получится." %}</td>
           </tr>
         {% empty %}
           <tr><td colspan="12" class="px-3 py-8 text-center text-slate-500">Заказов без договора нет.</td></tr>

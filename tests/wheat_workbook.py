@@ -67,9 +67,15 @@ class SpecFact:
 
 
 def workbook_path():
+    """The свод workbook: docs/csv/ first, otherwise the copy kept in docs/ (for example «… (1).xlsx")."""
     from pathlib import Path
 
-    return Path(__file__).resolve().parents[1] / "docs" / "csv" / "СВОД по пшенице -2025.xlsx"
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    exact = docs / "csv" / "СВОД по пшенице -2025.xlsx"
+    if exact.exists():
+        return exact
+    copies = sorted(docs.glob("СВОД по пшенице -2025*.xlsx"))
+    return copies[0] if copies else exact
 
 
 def read_mariam_wheat(path=None):

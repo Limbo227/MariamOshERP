@@ -249,9 +249,10 @@ def test_specification_with_shipment_is_not_deleted(boss_client):
 
 
 def test_wheat_filter_lists_only_grain(boss_client):
+    # A product follows the counting rule of its type, so the premix sits in a type counted as materials.
     category = ProductCategory.objects.get(code="WHEAT")
-    Product.objects.create(sku="GRAIN-F", name="Пшеница отбор", kind="GRAIN", category=category, unit="KG")
-    Product.objects.create(sku="RAW-F", name="Премикс особый", kind="RAW", category=category, unit="KG")
+    Product.objects.create(sku="GRAIN-F", name="Пшеница отбор", category=category, unit="KG")
+    Product.objects.create(sku="RAW-F", name="Премикс особый", category=ProductCategory.objects.get(code="MATERIAL"), unit="KG")
     html = boss_client.get(reverse("wheat_summary")).content.decode()
     assert "Пшеница отбор" in html
     assert "Премикс особый" not in html

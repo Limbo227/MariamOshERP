@@ -36,7 +36,7 @@
             <td class="text-right tabular-nums">{{ order.ui_percent|pct }}</td>
             <td class="text-right tabular-nums">{{ order.fig.outstanding|money }} {{ order.currency }}</td>
             <td>{% include "ui/_state_chip.html" with status=order.operational_status label=order.get_operational_status_display %}</td>
-            <td>{% url 'purchase_edit' order.pk as edit_url %}{% url 'purchase_delete' order.pk as delete_url %}{% include "ui/_actions.html" with edit=edit_url delete=delete_url confirm="Удалить спецификацию? Если есть поставки или приёмки, удаление будет отклонено." %}</td>
+            <td>{% url 'purchase_detail' order.pk as open_url %}{% url 'purchase_delete' order.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить спецификацию? Если есть поставки или приёмки, удаление будет отклонено." %}</td>
           </tr>
         {% empty %}
           <tr><td colspan="11" class="px-3 py-8 text-center text-slate-500">Спецификаций нет. <a class="underline" href="{% url 'specification_start' %}">Добавить спецификацию</a></td></tr>

@@ -88,8 +88,8 @@
               {% for row in contract_group.rows %}
                 <tr>
                   <td>
-                    <a class="font-medium text-teal-800 underline" href="{% url 'purchase_detail' row.order.pk %}">{{ row.order.specification_number }}</a>
-                    {% url 'purchase_edit' row.order.pk as edit_url %}{% url 'purchase_delete' row.order.pk as delete_url %}{% include "ui/_actions.html" with edit=edit_url delete=delete_url confirm="Удалить спецификацию? Если есть поставки или приёмки, удаление будет отклонено." %}
+                    <a class="font-medium text-accent-ink underline" href="{% url 'purchase_detail' row.order.pk %}">{{ row.order.specification_number }}</a>
+                    {% url 'purchase_detail' row.order.pk as open_url %}{% url 'purchase_delete' row.order.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить спецификацию? Если есть поставки или приёмки, удаление будет отклонено." %}
                   </td>
                   <td>{{ row.product.name|default:"—" }}</td>
                   <td class="text-right tabular-nums">{{ row.price|money }} {{ row.currency }}</td>
@@ -114,7 +114,7 @@
                     Допуск {{ row.tolerance|qty }}%. Черновик {{ row.draft_qty|qty }} кг не входит в «Принято».
                     {% if row.shipments %}
                       <details class="mt-1">
-                        <summary class="cursor-pointer text-teal-800">Поставки</summary>
+                        <summary class="cursor-pointer text-accent-ink">Поставки</summary>
                         <table class="mt-2 min-w-full">
                           <thead><tr><th>№</th><th>Отправление</th><th>Приёмка</th><th>Станция</th><th class="text-right">Вагоны</th><th class="text-right">Вес, кг</th><th class="text-right">Сумма</th><th>Статус</th></tr></thead>
                           <tbody>

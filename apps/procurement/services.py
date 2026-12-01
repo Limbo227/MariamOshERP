@@ -675,3 +675,48 @@ def delete_shipment(shipment, *, actor=None):
     )
     ShipmentWagon.objects.filter(shipment=shipment).delete()
     shipment.delete()
+
+
+@transaction.atomic
+def change_shipment(shipment, *, actor=None, **changes):
+    """Save the shipment form. A posted shipment is posted again with the new values, under the same number.
+
+    Weight, wagons, specification and arrival date are part of the posting, so the old
+    stock and debt are taken off first. Wagons already typed must still match the weight.
+    """
+    shipment = Shipment.objects.select_for_update(of=("self",)).get(pk=shipment.pk)
+    was_posted = shipment.status == Shipment.State.POSTED
+    structural = was_posted and (
+        (changes.get("quantity") is not None and q_qty(changes["quantity"]) != shipment.quantity)
+        or (changes.get("wagon_count") is not None and changes["wagon_count"] != shipment.wagon_count)
+        or (changes.get("order") is not None and changes["order"].pk != shipment.order_id)
+        or (changes.get("arrival_date") is not None and changes["arrival_date"] != shipment.arrival_date)
+    )
+    if structural:
+        unpost_shipment(shipment, actor=actor)
+    shipment = update_shipment(shipment, actor=actor, **changes)
+    if structural:
+        shipment = post_shipment(shipment, actor=actor)
+    return shipment
+
+
+@transaction.atomic
+def remove_shipment(shipment, *, actor=None):
+    """Delete a shipment. A posted one first gives back its stock and debt.
+
+    Refused when someone has already paid this delivery: the payment would lose what it paid for.
+    """
+    from apps.core.posting import deletion_blocker
+
+    shipment = Shipment.objects.select_related("receipt__document").get(pk=shipment.pk)
+    if shipment.status == Shipment.State.POSTED:
+        if shipment.expenses.exists():
+            raise ValidationError("Сначала отвяжите расходы от этой поставки.")
+        other = deletion_blocker(shipment.receipt.document)
+        if other is not None:
+            raise ValidationError(
+                f"Поставку нельзя удалить: её долг уже закрыл документ {other.number}. "
+                "Сначала удалите или измените ту оплату."
+            )
+        unpost_shipment(shipment, actor=actor)
+    delete_shipment(shipment, actor=actor)

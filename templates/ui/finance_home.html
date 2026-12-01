@@ -51,17 +51,19 @@
   <h2 class="mb-2 text-base font-semibold">Денежные документы</h2>
   <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
     <table class="min-w-full text-sm">
-      <thead class="bg-slate-50 text-left text-slate-500"><tr><th class="px-3 py-2">Дата</th><th class="px-3 py-2">Документ</th><th class="px-3 py-2">Контрагент / статья</th><th class="px-3 py-2">Счёт</th><th class="px-3 py-2 text-right">Сумма</th></tr></thead>
+      <thead class="bg-slate-50 text-left text-slate-500"><tr><th class="px-3 py-2">Дата</th><th class="px-3 py-2">Документ</th><th class="px-3 py-2">Контрагент / статья</th><th class="px-3 py-2">Счёт</th><th class="px-3 py-2 text-right">Сумма</th><th class="px-3 py-2"><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>
         {% for money in recent %}
-          <tr class="border-t border-slate-100 {% if money.is_cancelled %}text-slate-400{% endif %}">
+          {% url 'money_detail' money.pk as open_url %}
+          <tr class="border-t border-slate-100 {% if money.is_cancelled %}text-slate-400{% endif %}" data-href="{{ open_url }}">
             <td class="px-3 py-2">{{ money.document.effective_date|date:"d.m.Y" }}</td>
             <td class="px-3 py-2"><a class="underline {% if money.is_cancelled %}line-through{% endif %}" href="{% url 'money_detail' money.pk %}">{{ money.operation.name }} {{ money.document.number }}</a>{% if money.is_cancelled %} <span class="chip bg-red-100 text-red-800">Отменён</span>{% endif %}</td>
             <td class="px-3 py-2">{% if money.party %}{{ money.party.name }}{% elif money.expense_category %}{{ money.expense_category.name }}{% elif money.counter_account %}→ {{ money.counter_account.name }}{% else %}—{% endif %}</td>
             <td class="px-3 py-2">{{ money.account.name }}</td>
             <td class="px-3 py-2 text-right tabular-nums {% if money.is_cancelled %}line-through{% endif %}">{{ money.amount|money }} {{ money.account.currency }}</td>
+            <td class="px-3 py-2 text-right">{% if money.is_cancelled or money.sale_id %}{% include "ui/_row_menu.html" with open=open_url %}{% else %}{% url 'money_delete' money.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить документ? Деньги вернутся на счёт, зачёт долга по нему снимется." %}{% endif %}</td>
           </tr>
-        {% empty %}<tr><td colspan="5" class="px-3 py-8 text-center text-slate-500">Документов нет.</td></tr>{% endfor %}
+        {% empty %}<tr><td colspan="6" class="px-3 py-8 text-center text-slate-500">Документов нет.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

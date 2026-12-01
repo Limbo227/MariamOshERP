@@ -1,0 +1,58 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Продажи и отгрузки — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Продажи{% endblock %}
+{% block heading %}Продажи и отгрузки{% endblock %}
+{% block content %}
+  <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <form method="get" class="flex flex-wrap items-end gap-2">
+      <label class="text-sm">День
+        <input type="date" name="day" value="{{ day }}" class="field-input w-44">
+      </label>
+      <label class="text-sm">Покупатель
+        <select name="customer" class="field-input w-64">
+          <option value="">Все</option>
+          {% for customer in customers %}<option value="{{ customer.pk }}" {% if customer_id == customer.pk|stringformat:"s" %}selected{% endif %}>{{ customer.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="btn-ghost">Показать</button>
+      {% if day or customer_id %}<a href="{% url 'sale_list' %}" class="btn-ghost">Сбросить</a>{% endif %}
+    </form>
+    <a href="{% url 'sale_create' %}" class="btn-primary">{% icon "plus" "h-4 w-4" %}Продажа</a>
+  </div>
+  <div class="mb-4 grid gap-3 sm:grid-cols-3">
+    <div class="card p-4"><span class="text-sm text-slate-500">Продано</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.total|money }} сом</p></div>
+    <div class="card p-4"><span class="text-sm text-slate-500">Оплачено сразу</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.paid|money }} сом</p></div>
+    <div class="card p-4"><span class="text-sm text-slate-500">Под реализацию</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.credit|money }} сом</p></div>
+  </div>
+  <div class="card overflow-x-auto">
+    <table class="data-table">
+      <thead><tr><th>Дата</th><th>Накладная</th><th>Покупатель</th><th>Товары</th><th class="text-right">Сумма</th><th class="text-right">Оплачено</th><th class="text-right">В долг</th><th>Водитель</th><th>Состояние</th><th><span class="sr-only">Действия</span></th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          {% url 'sale_detail' row.sale.pk as open_url %}
+          <tr class="{% if row.cancelled %}text-slate-400 line-through{% endif %}" data-href="{{ open_url }}">
+            <td class="whitespace-nowrap">{{ row.sale.document.effective_date|date:"d.m.Y" }}</td>
+            <td class="whitespace-nowrap"><a class="font-medium text-accent-ink underline" href="{% url 'sale_detail' row.sale.pk %}">{{ row.sale.document.number }}</a></td>
+            <td>{{ row.sale.customer.name }}</td>
+            <td class="max-w-md text-slate-600">{{ row.products|truncatechars:90 }}</td>
+            <td class="text-right font-semibold tabular-nums">{{ row.total|money }}</td>
+            <td class="text-right tabular-nums">{% if row.paid %}{{ row.paid|money }}{% else %}—{% endif %}</td>
+            <td class="text-right tabular-nums">{% if row.credit %}{{ row.credit|money }}{% else %}—{% endif %}</td>
+            <td class="text-slate-600">{{ row.sale.driver|default:"—" }}{% if row.sale.vehicle %}<span class="block text-xs text-slate-500">{{ row.sale.vehicle }}</span>{% endif %}</td>
+            <td>
+              {% if row.cancelled %}<span class="badge badge-bad">Отменена</span>
+              {% elif not row.credit %}<span class="badge badge-ok">Оплачено</span>
+              {% elif row.paid %}<span class="badge badge-warn">Частично</span>
+              {% else %}<span class="badge badge-accent">В долг</span>{% endif %}
+            </td>
+            <td class="text-right">{% url 'sale_print' row.sale.pk as print_url %}{% if row.cancelled %}{% include "ui/_row_menu.html" with open=open_url print=print_url %}{% else %}{% url 'sale_delete' row.sale.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url print=print_url delete=delete_url confirm="Удалить продажу? Товар вернётся на склад, оплата уйдёт из кассы, долг покупателя по ней снимется." %}{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="10" class="px-3 py-10 text-center text-slate-500">Продаж нет. <a class="underline" href="{% url 'sale_create' %}">Новая продажа</a></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "ui/_pagination.html" %}
+{% endblock %}

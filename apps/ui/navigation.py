@@ -1,0 +1,112 @@
+"""Sidebar sections, 1C «Такси» style: a section, its lists, and what can be created there.
+
+Each entry is (url name, label). The active section comes from templatetags.ui_format.current_section.
+"""
+
+from django.urls import NoReverseMatch, reverse
+
+SECTIONS = [
+    {"key": "dashboard", "label": "Главная", "icon": "home", "items": [("dashboard", "Обзор")]},
+    {
+        "key": "wheat",
+        "label": "Закупка пшеницы",
+        "icon": "wheat",
+        "items": [
+            ("wheat_summary", "Свод"),
+            ("specification_list", "Спецификации"),
+            ("shipment_list", "Поставки и вагоны"),
+            ("contract_list", "Договоры"),
+        ],
+        "create": [("specification_start", "Спецификация"), ("shipment_create", "Поставка")],
+    },
+    {
+        "key": "goods",
+        "label": "Закупка товаров",
+        "icon": "box",
+        "items": [("materials_monitor", "Мониторинг"), ("purchase_list", "Заказы"), ("receipt_list", "Приёмки")],
+        "create": [("purchase_create", "Заказ"), ("receipt_create", "Приёмка")],
+    },
+    {
+        "key": "production",
+        "label": "Производство",
+        "icon": "factory",
+        "items": [("production_list", "Выпуск продукции")],
+        "create": [("production_create", "Выпуск за день")],
+    },
+    {
+        "key": "sales",
+        "label": "Продажи",
+        "icon": "cart",
+        "items": [("sale_list", "Продажи и отгрузки")],
+        "create": [("sale_create", "Продажа")],
+    },
+    {
+        "key": "finance",
+        "label": "Финансы",
+        "icon": "wallet",
+        "items": [("finance_home", "Журнал денег"), ("cash_list", "Кассы"), ("bank_list", "Банковские счета")],
+        "create": [
+            ("customer_receipt_create", "Поступление от покупателя"),
+            ("payment_create", "Оплата поставщику"),
+            ("expense_create", "Расход"),
+            ("shipment_expense_create", "Расход поставки"),
+            ("transfer_create", "Перевод между счетами"),
+            ("convert_create", "Конвертация"),
+        ],
+    },
+    {
+        "key": "stock",
+        "label": "Склад",
+        "icon": "stack",
+        "items": [("stock_list", "Остатки"), ("move_list", "Движения")],
+    },
+    {
+        "key": "reports",
+        "label": "Отчёты",
+        "icon": "chart",
+        "items": [
+            ("report_procurement", "Закупки"),
+            ("report_shipments", "Поставки"),
+            ("report_suppliers", "Долги поставщикам"),
+            ("report_money", "Деньги"),
+        ],
+    },
+    {
+        "key": "directories",
+        "label": "Справочники",
+        "icon": "book",
+        "items": [
+            ("directory_home", "Все справочники"),
+            ("product_list", "Номенклатура"),
+            ("party_list", "Контрагенты"),
+            ("warehouse_list", "Склады"),
+        ],
+    },
+]
+
+
+def _link(name, label, current):
+    try:
+        url = reverse(name)
+    except NoReverseMatch:
+        return None
+    return {"url": url, "label": label, "active": name == current}
+
+
+def sidebar(active_section, current_name):
+    sections = []
+    for section in SECTIONS:
+        items = [link for link in (_link(n, label, current_name) for n, label in section["items"]) if link]
+        create = [link for link in (_link(n, label, current_name) for n, label in section.get("create", [])) if link]
+        sections.append(
+            {
+                "key": section["key"],
+                "label": section["label"],
+                "icon": section["icon"],
+                "url": (items or create)[0]["url"],
+                "active": section["key"] == active_section,
+                "items": items,
+                "create": create,
+            }
+        )
+    return sections

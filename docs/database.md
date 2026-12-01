@@ -28,8 +28,8 @@ erDiagram
     purchase_order ||--|{ purchase_line : lines
     purchase_order ||--o{ shipment : ships
     product ||--o{ purchase_line : ordered
-    product_category ||--o{ product : groups
-    product_category ||--o{ warehouse : limits
+    product_category ||--o{ product : "тип товара"
+    product_category ||--o{ warehouse : "тип склада"
 
     shipment ||--o{ shipment_wagon : wagons
     shipment |o--o| goods_receipt : posts
@@ -45,6 +45,8 @@ erDiagram
     allocation }o--|| open_item : debt
     allocation }o--|| open_item : credit
 ```
+
+Тип номенклатуры хранится в `product_category` (имя таблицы старое). Поле `product_category.kind` — как учитываются товары типа; `product.kind` всегда равен ему, `warehouse.kind` следует за типом склада.
 
 Закупка с заполненным `purchase_contract` — спецификация. Закупка без договора — обычный заказ. У обеих один `document` вида `PURCHASE`.
 

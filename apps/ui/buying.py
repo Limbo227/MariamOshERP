@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -133,7 +134,9 @@ class PurchaseForm(StyledForm):
                 Q(kind=Product.Kind.GRAIN) | Q(purchase_lines__order__contract=fixed_contract)
             ).distinct()
             self.fields["product"].label = "Зерно"
-            self.fields["product"].help_text = "В списке товары с типом «Зерно»."
+            self.fields["product"].help_text = (
+                "В списке товары, у которых тип учитывается как зерно. Нужного нет — «+ новый товар» ниже."
+            )
             self.fields["quantity"].label = "Плановый вес, кг"
             self.fields["quantity"].help_text = "Например 1 000 000 кг = 1 000 т."
             self.fields["price"].label = "Цена за кг"
@@ -331,9 +334,8 @@ def _purchase_preview(data):
     return f"Расчётная сумма: {format_money(line_amount(quantity, price))} {currency}".strip()
 
 
-@erp_page
-def purchase_edit(request, pk):
-    order = get_object_or_404(_orders().prefetch_related("lines"), pk=pk)
+def _purchase_form(order, data=None):
+    """The form the specification or order was made with, filled with what it holds now."""
     line = order.lines.first()
     initial = {
         "supplier": order.supplier_id,
@@ -349,15 +351,15 @@ def purchase_edit(request, pk):
         "delivery_term": order.delivery_term_id,
         "note": order.document.note,
     }
-    form = PurchaseForm(request.POST or None, initial=initial, fixed_contract=order.contract)
+    form = PurchaseForm(data, initial=initial, fixed_contract=order.contract)
     form.fields["supplier"].disabled = True
     form.fields["effective_date"].disabled = True
     form.fields["contract"].disabled = True
     form.fields["note"].disabled = True
     form.fields["note"].help_text = "Комментарий проведённого документа не меняется."
     if line is not None:
-        form.fields["product"].queryset = Product.objects.filter(
-            Q(active=True) | Q(pk=line.product_id)
+        form.fields["product"].queryset = form.fields["product"].queryset.model.objects.filter(
+            Q(pk__in=form.fields["product"].queryset.values("pk")) | Q(pk=line.product_id)
         ).order_by("name")
     from apps.inventory.models import ReceiptLine
 
@@ -370,48 +372,39 @@ def purchase_edit(request, pk):
             form.fields[name].disabled = True
         form.fields["product"].help_text = (
             "Товар, количество, цена и валюта заблокированы: по закупке уже есть проведённые поставки или приёмки. "
-            "Чтобы их изменить, сначала отмените выполнение поставок."
+            "Чтобы их изменить, сначала отмените проведение поставок."
         )
-    if request.method == "POST" and request.POST.get("action") == "post" and form.is_valid():
-        data = form.cleaned_data
-        bags = data.get("bags") or None
-        changed = (
-            line is None
-            or line.product_id != data["product"].pk
-            or line.quantity != data["quantity"]
-            or line.price != data["price"]
-            or (line.bags or None) != bags
-            or order.currency != data["currency"]
-            or (order.specification_number or "") != (data.get("specification_number") or "")
-        )
-        changes = {"actor": request.user}
-        if data.get("tolerance_percent") is not None:
-            changes["tolerance_percent"] = data["tolerance_percent"]
-        if data.get("delivery_term") is not None:
-            changes["delivery_term"] = data["delivery_term"]
-        if changed:
-            changes["lines"] = [
-                {
-                    "product": data["product"],
-                    "quantity": data["quantity"],
-                    "price": data["price"],
-                    "bags": bags,
-                }
-            ]
-            changes["specification_number"] = data.get("specification_number") or ""
-            changes["currency"] = data["currency"]
-        try:
-            update_specification(order, **changes)
-        except ValidationError as exc:
-            form.add_error(None, error_text(exc))
-        else:
-            messages.success(request, "Запись сохранена. Склад и долг от этого не меняются.")
-            return redirect("purchase_detail", order.pk)
-    return render(
-        request,
-        "ui/purchase_form.html",
-        {"form": form, "preview": None, "contract": order.contract, "editing": order},
+    return form, line
+
+
+def _save_purchase(request, order, form, line):
+    data = form.cleaned_data
+    bags = data.get("bags") or None
+    changed = (
+        line is None
+        or line.product_id != data["product"].pk
+        or line.quantity != data["quantity"]
+        or line.price != data["price"]
+        or (line.bags or None) != bags
+        or order.currency != data["currency"]
+        or (order.specification_number or "") != (data.get("specification_number") or "")
     )
+    changes = {"actor": request.user}
+    if data.get("tolerance_percent") is not None:
+        changes["tolerance_percent"] = data["tolerance_percent"]
+    if data.get("delivery_term") is not None:
+        changes["delivery_term"] = data["delivery_term"]
+    if changed:
+        changes["lines"] = [{"product": data["product"], "quantity": data["quantity"], "price": data["price"], "bags": bags}]
+        changes["specification_number"] = data.get("specification_number") or ""
+        changes["currency"] = data["currency"]
+    update_specification(order, **changes)
+
+
+@erp_page
+def purchase_edit(request, pk):
+    """Old address of the edit form. The document page itself is the form now."""
+    return redirect("purchase_detail", pk)
 
 
 @erp_page
@@ -433,20 +426,49 @@ def purchase_delete(request, pk):
 
 @erp_page
 def purchase_detail(request, pk):
+    """The specification or order opened from the journal: its form on top, deliveries and money below."""
     order = get_object_or_404(_orders(), pk=pk)
+    reversed_ = Document.objects.filter(reverses=order.document).exists()
+    form, line = _purchase_form(order, request.POST if request.method == "POST" else None)
+    if request.method == "POST" and not reversed_ and form.is_valid():
+        try:
+            _save_purchase(request, order, form, line)
+        except ValidationError as exc:
+            form.add_error(None, error_text(exc))
+        else:
+            noun = "Спецификация" if order.contract_id else "Заказ"
+            messages.success(request, f"{noun} сохранён(а). Склад и долг от этого не меняются.")
+            return redirect(stored_back(request, "wheat" if order.contract_id else "purchases", "/purchases/"))
     order.fig = order_figures([order.pk])[order.pk]
     order.ui_percent = fill_percent(order.fig["planned_qty"], order.fig["accepted_qty"])
-    lines = order.lines.select_related("product")
+    noun = "спецификацию" if order.contract_id else "заказ"
+    doc_menu = []
+    if order.contract_id:
+        doc_menu.append({"label": f"Договор {order.contract.number}", "url": reverse("contract_detail", args=[order.contract_id])})
+    doc_menu.append({"label": "Оплатить поставщику", "url": f"{reverse('payment_create')}?supplier={order.supplier_id}"})
+    if not reversed_:
+        doc_menu.append(
+            {
+                "label": "Удалить",
+                "url": reverse("purchase_delete", args=[order.pk]),
+                "post": True,
+                "danger": True,
+                "confirm": f"Удалить {noun}? Если по нему уже есть поставки, приёмки или расходы, удалить не получится.",
+            }
+        )
     return render(
         request,
         "ui/purchase_detail.html",
         {
             "order": order,
-            "lines": lines,
+            "form": form,
+            "lines": order.lines.select_related("product"),
             "statement": specification_statement(order),
-            "reversed": Document.objects.filter(reverses=order.document).exists(),
+            "reversed": reversed_,
             "posted_shipments": order.shipments.filter(status=Shipment.Status.POSTED).exists(),
             "back_url": stored_back(request, "wheat" if order.contract_id else "purchases", "/purchases/"),
+            "state": "cancelled" if reversed_ else "posted",
+            "doc_menu": doc_menu,
         },
     )
 
@@ -496,7 +518,17 @@ def contract_create(request):
 
 @erp_page
 def contract_edit(request, pk):
-    contract = get_object_or_404(PurchaseContract, pk=pk)
+    """Old address of the edit form. The contract page itself is the form now."""
+    return redirect("contract_detail", pk)
+
+
+@erp_page
+def contract_detail(request, pk):
+    """The contract opened from the journal: its form on top, its specifications below."""
+    contract = get_object_or_404(
+        PurchaseContract.objects.select_related("supplier", "delivery_term"),
+        pk=pk,
+    )
     form = ContractForm(request.POST or None, instance=contract)
     if request.method == "POST" and form.is_valid():
         try:
@@ -504,17 +536,8 @@ def contract_edit(request, pk):
         except ValidationError as exc:
             form.add_error(None, error_text(exc))
         else:
-            messages.success(request, "Договор сохранён.")
-            return redirect("contract_detail", contract.pk)
-    return render(request, "ui/contract_form.html", {"form": form, "contract": contract})
-
-
-@erp_page
-def contract_detail(request, pk):
-    contract = get_object_or_404(
-        PurchaseContract.objects.select_related("supplier", "delivery_term"),
-        pk=pk,
-    )
+            messages.success(request, f"Договор {contract.number} сохранён.")
+            return redirect(stored_back(request, "contracts", "/contracts/"))
     specs = _attach_figures(
         contract.specifications.select_related("document", "supplier", "contract")
         .prefetch_related("lines")
@@ -536,9 +559,20 @@ def contract_detail(request, pk):
         "ui/contract_detail.html",
         {
             "contract": contract,
+            "form": form,
             "specs": specs,
             "total": total,
             "back_url": stored_back(request, "contracts", "/contracts/"),
+            "doc_menu": [
+                {"label": "Добавить спецификацию", "url": reverse("specification_create", args=[contract.pk])},
+                {
+                    "label": "Удалить",
+                    "url": reverse("contract_delete", args=[contract.pk]),
+                    "post": True,
+                    "danger": True,
+                    "confirm": "Удалить договор? Если у него уже есть спецификации, удалить не получится.",
+                },
+            ],
         },
     )
 

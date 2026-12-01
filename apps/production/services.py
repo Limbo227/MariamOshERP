@@ -129,3 +129,109 @@ def repost_production(report, *, actor=None):
     _apply_production(document, outputs, inputs)
     post_document(document, snapshot={"repost": True})
     return report
+
+
+def _output_place(product):
+    """Where today's packed product goes: where it already lies, else a finished-goods warehouse that takes it."""
+    from django.db.models import Q
+
+    from apps.inventory.models import Warehouse
+    from apps.inventory.queries import stock_location
+
+    location = stock_location(product)
+    if location is not None:
+        return location
+    accepts = Q(category__isnull=True) | Q(category_id=product.category_id)
+    warehouse = (
+        Warehouse.objects.filter(accepts, active=True, kind=Warehouse.Kind.FINISHED).order_by("pk").first()
+        or Warehouse.objects.filter(accepts, active=True).order_by("pk").first()
+    )
+    if warehouse is None:
+        raise ValidationError(f"Нет склада, который принимает «{product.name}».")
+    return resolve_location(warehouse)
+
+
+def _daily_outputs(rows):
+    """Typed rows → output lines with their places. Checks that the empty sacks are there."""
+    from collections import defaultdict
+
+    from apps.inventory.checks import packed_quantity
+    from apps.inventory.queries import on_hand, stock_location
+
+    if not rows:
+        raise ValidationError("Добавьте хотя бы одну строку выпуска.")
+    outputs = []
+    sacks_needed = defaultdict(int)
+    for row in rows:
+        product = row["product"]
+        count = Decimal(row["count"])
+        if count <= 0:
+            raise ValidationError(f"«{product.name}»: количество должно быть больше нуля.")
+        quantity, bags = packed_quantity(product, count)
+        pieces = sack_pieces(product, quantity, bags)
+        packaging = None
+        if pieces:
+            sacks_needed[product.sack_id] += pieces
+            packaging = stock_location(product.sack)
+        outputs.append(
+            {
+                "product": product,
+                "location": _output_place(product),
+                "packaging_location": packaging,
+                "quantity": quantity,
+                "bags": bags,
+            }
+        )
+    if sacks_needed:
+        have = on_hand(list(Product.objects.filter(pk__in=sacks_needed)))
+        for sack in Product.objects.filter(pk__in=sacks_needed).order_by("name"):
+            left = have.get(sack.pk, (Decimal("0"), None))[0]
+            if sacks_needed[sack.pk] > left:
+                raise ValidationError(
+                    f"Не хватает пустых мешков «{sack.name}»: нужно {sacks_needed[sack.pk]}, на складе {int(left)}."
+                )
+    return outputs
+
+
+@transaction.atomic
+def record_daily_output(*, effective_date, rows, note="", actor=None):
+    """The technologist's day: how many sacks of each product were packed.
+
+    rows: [{"product": Product, "count": sacks for packed goods or kilograms for loose goods}].
+    Places are chosen automatically. Empty sacks are taken from where they lie.
+    """
+    outputs = _daily_outputs(rows)
+    return record_production(effective_date=effective_date, outputs=outputs, note=note, actor=actor)
+
+
+@transaction.atomic
+def update_daily_output(report, *, effective_date, rows, note="", actor=None):
+    """Change a posted daily output under the same number and post it again.
+
+    Refused when flour of this output was already sold or used and the stock would go below zero.
+    """
+    from apps.core.posting import unpost_document
+
+    report = ProductionReport.objects.select_related("document").get(pk=report.pk)
+    document = report.document
+    if Document.objects.filter(reverses=document).exists():
+        raise ValidationError("Выпуск отменён и остаётся в журнале. Изменить его нельзя.")
+    if document.state == Document.State.POSTED:
+        unpost_document(document, actor=actor, detail="Выпуск изменяется.")
+    outputs = _daily_outputs(rows)
+    document = Document.objects.get(pk=document.pk)
+    document.effective_date = effective_date
+    document.note = note or ""
+    document.save(update_fields=["effective_date", "note"])
+    report = ProductionReport.objects.select_related("document").get(pk=report.pk)
+    OutputLine.objects.filter(report=report).delete()
+    for row in outputs:
+        OutputLine.objects.create(
+            report=report,
+            product=row["product"],
+            location=row["location"],
+            packaging_location=row["packaging_location"],
+            quantity=q_qty(row["quantity"]),
+            bags=row["bags"],
+        )
+    return repost_production(report, actor=actor)

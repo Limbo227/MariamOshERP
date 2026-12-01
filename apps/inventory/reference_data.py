@@ -7,6 +7,7 @@ UNITS = (
     ("BAG", "мешок"),
 )
 
+# Old migrations read this tuple as (code, name, role, description). Keep its shape.
 CATEGORIES = (
     ("WHEAT", "Пшеница", "WHEAT", "Зерно"),
     ("FLOUR", "Мука", "FLOUR", "Фасованная и нефасованная мука"),
@@ -17,6 +18,17 @@ CATEGORIES = (
     ("OTHER", "Прочее", "OTHER", ""),
 )
 
+# How each reference type is counted (тип номенклатуры → ItemKind).
+CATEGORY_KINDS = {
+    "WHEAT": "GRAIN",
+    "FLOUR": "FINISHED",
+    "BYPRODUCT": "FINISHED",
+    "PACKAGING": "PACKAGING",
+    "MATERIAL": "RAW",
+    "SACK": "PACKAGING",
+    "OTHER": "RAW",
+}
+
 
 def seed_units(model):
     for code, name in UNITS:
@@ -24,8 +36,9 @@ def seed_units(model):
 
 
 def seed_categories(model):
+    """Add the reference types that are missing. Types already in the base keep their own settings."""
     for code, name, _role, description in CATEGORIES:
-        model.objects.update_or_create(
+        model.objects.get_or_create(
             code=code,
-            defaults={"name": name, "description": description, "active": True},
+            defaults={"name": name, "kind": CATEGORY_KINDS[code], "description": description, "active": True},
         )
