@@ -68,6 +68,19 @@ class CashOperation(models.Model):
         OPERATING = "OPERATING", "Хозяйственные"
         TAX = "TAX", "Налоги"
 
+    # Operations the program posts by their code. They can be renamed; nothing else changes.
+    SYSTEM = {
+        "receive-customer": "поступление от покупателя и оплата в продаже",
+        "pay-supplier": "оплата поставщику",
+        "expense": "расход по статье и отчёт по подотчёту",
+        "shipment-expense": "расход поставки",
+        "convert": "конвертация",
+        "accountable-advance": "выдача под отчёт",
+        "accountable-return": "возврат подотчёта",
+        "deposit-to-bank": "взнос наличных в банк",
+        "withdraw-from-bank": "снятие из банка в кассу",
+    }
+
     code = models.SlugField("Код", unique=True)
     name = models.CharField("Название", max_length=120)
     effect = models.CharField("Смысл", max_length=24, choices=Effect.choices)
@@ -114,12 +127,24 @@ class CashOperation(models.Model):
         verbose_name = "Денежная операция"
         verbose_name_plural = "Денежные операции"
 
+    @property
+    def is_system(self):
+        return self.code in self.SYSTEM
+
     def clean(self):
         if self.pk:
             previous = CashOperation.objects.get(pk=self.pk)
+            if previous.code in self.SYSTEM:
+                fixed = ("code", "effect", "source_kind", "destination_kind", "active")
+                if any(getattr(previous, name) != getattr(self, name) for name in fixed):
+                    raise ValidationError(
+                        f"«{previous.name}» использует программа ({self.SYSTEM[previous.code]}): её можно только переименовать."
+                    )
             used = self.money_documents.exists() or self.moves.exists()
             if used and previous.effect != self.effect:
                 raise ValidationError("Нельзя менять смысл операции, по которой уже есть проводки.")
+        if self.effect == self.Effect.TRANSFER and not (self.source_kind and self.destination_kind):
+            raise ValidationError("У перевода укажите, откуда и куда: касса или банк.")
         if self.effect == self.Effect.PAY_EXPENSE and not self.category:
             raise ValidationError("У расхода укажите группу.")
         if self.effect != self.Effect.PAY_EXPENSE and self.category:
@@ -130,6 +155,8 @@ class CashOperation(models.Model):
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
+        if self.code in self.SYSTEM:
+            raise ValidationError(f"«{self.name}» использует программа ({self.SYSTEM[self.code]}), удалить её нельзя.")
         if self.pk and (self.money_documents.exists() or self.moves.exists()):
             raise ValidationError("Операцию с проводками нельзя удалить. Отключите её.")
         return super().delete(*args, **kwargs)

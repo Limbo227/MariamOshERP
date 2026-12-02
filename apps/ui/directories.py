@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from apps.finance.models import CashOperation, ExpenseCategory
+from apps.finance.models import CashOperation, ExpenseCategory, MoneyAccount
 from apps.finance.services import deactivate_expense_category, save_expense_category
 from apps.inventory.models import ItemKind, ProductCategory
 from apps.inventory.products import deactivate_category, list_units, save_category
@@ -386,7 +386,183 @@ def unit_list(request):
     return render(request, "ui/unit_list.html", {"units": list_units()})
 
 
+# Kinds a new operation can have: each has a form where the operation is chosen.
+OPERATION_EFFECTS = [
+    (CashOperation.Effect.RECEIVE_FROM_PARTY, "Поступление от покупателя"),
+    (CashOperation.Effect.PAY_PARTY, "Оплата поставщику"),
+    (CashOperation.Effect.PAY_EXPENSE, "Расход"),
+    (CashOperation.Effect.TRANSFER, "Перевод между своими счетами (касса, банк)"),
+    (CashOperation.Effect.CONVERT, "Обмен валюты"),
+]
+KINDS = [("", "—"), (MoneyAccount.Kind.CASH, "Касса"), (MoneyAccount.Kind.BANK, "Банк")]
+
+
+class OperationForm(StyledForm):
+    name = forms.CharField(label="Название", max_length=120)
+    effect = forms.ChoiceField(
+        label="Что делает с деньгами",
+        choices=OPERATION_EFFECTS,
+        help_text="От этого зависит проводка и в какой форме операция выбирается.",
+    )
+    category = forms.ChoiceField(
+        label="Группа расхода",
+        choices=[("", "—"), *CashOperation.Category.choices],
+        required=False,
+        help_text="Только для расхода.",
+    )
+    source_kind = forms.ChoiceField(label="Откуда", choices=KINDS, required=False, help_text="Только для перевода и обмена.")
+    destination_kind = forms.ChoiceField(label="Куда", choices=KINDS, required=False)
+    code = forms.SlugField(label="Код", required=False, help_text="Латиницей. Можно не заполнять — подставится сам.")
+    active = forms.BooleanField(label="Доступна", required=False, initial=True)
+
+    def __init__(self, *args, operation=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if operation is not None and operation.effect not in dict(OPERATION_EFFECTS):
+            self.fields["effect"].choices = [(operation.effect, operation.get_effect_display())]
+        if operation is not None and operation.is_system:
+            for name in ("effect", "source_kind", "destination_kind", "code", "active"):
+                self.fields[name].disabled = True
+            self.fields["name"].help_text = (
+                f"Эту операцию использует программа ({CashOperation.SYSTEM[operation.code]}): её можно только переименовать."
+            )
+        elif operation is not None and (operation.money_documents.exists() or operation.moves.exists()):
+            self.fields["effect"].disabled = True
+            self.fields["effect"].help_text = "По операции уже есть документы, поэтому смысл не меняется."
+
+    def clean(self):
+        cleaned = super().clean()
+        effect = cleaned.get("effect")
+        if effect != CashOperation.Effect.PAY_EXPENSE:
+            cleaned["category"] = ""
+        elif not cleaned.get("category"):
+            self.add_error("category", "У расхода укажите группу.")
+        if effect not in (CashOperation.Effect.TRANSFER, CashOperation.Effect.CONVERT):
+            cleaned["source_kind"] = cleaned["destination_kind"] = ""
+        elif effect == CashOperation.Effect.TRANSFER and not (cleaned.get("source_kind") and cleaned.get("destination_kind")):
+            self.add_error("source_kind", "У перевода укажите, откуда и куда: касса или банк.")
+        return cleaned
+
+
+def _new_code():
+    number = CashOperation.objects.count() + 1
+    while CashOperation.objects.filter(code=f"op-{number}").exists():
+        number += 1
+    return f"op-{number}"
+
+
+_OPERATION_NOTE = (
+    "Вид операции выбирается в форме своего документа: поступление — в «От покупателя», оплата — в «Оплата поставщику», "
+    "расход — в «Расход», перевод — в «Перевод» и «Взнос в банк», обмен — в «Конвертация». "
+    "Системные операции программа проводит сама: их можно только переименовать."
+)
+
+
 @erp_page
 def operation_list(request):
-    operations = CashOperation.objects.order_by("effect", "name")
-    return render(request, "ui/operation_list.html", {"operations": operations})
+    operations = CashOperation.objects.annotate(used=Count("money_documents")).order_by("effect", "name")
+    rows = []
+    for operation in operations:
+        menu = [{"label": "Изменить", "url": reverse("operation_edit", args=[operation.pk])}]
+        if not operation.is_system:
+            menu.append(
+                {
+                    "label": "Отключить" if operation.active else "Включить",
+                    "url": reverse("operation_toggle", args=[operation.pk]),
+                    "post": True,
+                }
+            )
+            menu.append(
+                {
+                    "label": "Удалить",
+                    "url": reverse("operation_delete", args=[operation.pk]),
+                    "post": True,
+                    "danger": True,
+                    "confirm": "Удалить вид операции? Если по нему уже есть документы, удалить не получится.",
+                }
+            )
+        rows.append({"operation": operation, "menu": menu})
+    return render(request, "ui/operation_list.html", {"rows": rows, "note": _OPERATION_NOTE})
+
+
+def _operation_values(form, operation):
+    data = form.cleaned_data
+    values = {
+        "name": data["name"],
+        "effect": data.get("effect") or (operation.effect if operation else ""),
+        "category": data.get("category") or "",
+        "source_kind": data.get("source_kind") or "",
+        "destination_kind": data.get("destination_kind") or "",
+        "active": _checked(data.get("active")),
+    }
+    if operation is not None and operation.is_system:
+        values.update(
+            effect=operation.effect,
+            source_kind=operation.source_kind,
+            destination_kind=operation.destination_kind,
+            active=operation.active,
+        )
+    return values, (data.get("code") or "").strip()
+
+
+@erp_page
+def operation_edit(request, pk=None):
+    operation = get_object_or_404(CashOperation, pk=pk) if pk else None
+    initial = None
+    if operation is not None:
+        initial = {
+            "name": operation.name,
+            "effect": operation.effect,
+            "category": operation.category,
+            "source_kind": operation.source_kind,
+            "destination_kind": operation.destination_kind,
+            "code": operation.code,
+            "active": operation.active,
+        }
+    form = OperationForm(request.POST or None, initial=initial, operation=operation)
+    if request.method == "POST" and form.is_valid():
+        values, code = _operation_values(form, operation)
+        target = operation or CashOperation()
+        for name, value in values.items():
+            setattr(target, name, value)
+        if operation is None or not operation.is_system:
+            target.code = code or (operation.code if operation else _new_code())
+        try:
+            target.save()
+        except ValidationError as exc:
+            form.add_error(None, error_text(exc))
+        else:
+            messages.success(request, f"Вид операции «{target.name}» сохранён.")
+            return redirect("operation_list")
+    context = {
+        "form": form,
+        "heading": operation.name if operation else "Новый вид операции",
+        "cancel": "operation_list",
+        "note": _OPERATION_NOTE,
+    }
+    if operation is not None and not operation.is_system:
+        context.update(
+            delete_url=reverse("operation_delete", args=[operation.pk]),
+            delete_confirm="Удалить вид операции? Если по нему уже есть документы, удалить не получится.",
+        )
+    return render(request, "ui/directory_form.html", context)
+
+
+@erp_page
+@require_POST
+def operation_toggle(request, pk):
+    operation = get_object_or_404(CashOperation, pk=pk)
+    operation.active = not operation.active
+    try:
+        operation.save()
+    except ValidationError as exc:
+        messages.error(request, error_text(exc))
+    else:
+        messages.success(request, f"«{operation.name}» {'включена' if operation.active else 'отключена'}.")
+    return redirect("operation_list")
+
+
+@erp_page
+@require_POST
+def operation_delete(request, pk):
+    operation = get_object_or_404(CashOperation, pk=pk)
+    return _drop(request, operation, operation.name, "operation_list")

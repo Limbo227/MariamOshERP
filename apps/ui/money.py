@@ -28,7 +28,7 @@ from apps.finance.services import (
     update_money,
 )
 from apps.procurement.models import PurchaseOrder, Shipment
-from apps.ui.fields import StyledForm, date_field, money_field
+from apps.ui.fields import INPUT, StyledForm, date_field, money_field
 from apps.ui.formatting import format_money, format_rate
 from apps.ui.http import cancel_request, erp_page, error_text, show_cancelled, without_cancelled
 
@@ -49,6 +49,37 @@ def _transfer_label(account):
     return f"{account.name} — {account.get_kind_display()} {account.currency}"
 
 
+def add_operation_choice(form, effect, default_code="", empty_label=None, **kinds):
+    """«Вид операции» appears when the directory holds more than one operation for this kind of document.
+
+    Without ``empty_label`` the standard operation (``default_code``) is preselected.
+    """
+    choices = CashOperation.objects.filter(effect=effect, active=True, **kinds).order_by("name")
+    if choices.count() < 2:
+        return
+    field = forms.ModelChoiceField(
+        label="Вид операции",
+        queryset=choices,
+        required=False,
+        empty_label=empty_label,
+        help_text="Список — Справочники → Виды операций.",
+    )
+    field.widget.attrs["class"] = INPUT
+    form.fields["operation"] = field
+    if empty_label is None and not form.initial.get("operation"):
+        default = choices.filter(code=default_code).first() or choices.order_by("pk").first()
+        form.initial["operation"] = default.pk
+    form.order_fields(["operation"])
+
+
+def chosen_operation(data, default_code):
+    """The operation picked in the form, or the standard one."""
+    operation = data.get("operation")
+    if operation is not None:
+        return operation
+    return CashOperation.objects.get(code=default_code, active=True)
+
+
 class PaymentForm(StyledForm):
     supplier = forms.ModelChoiceField(label="Поставщик", queryset=Party.objects.none())
     account = forms.ModelChoiceField(label="Счёт списания", queryset=MoneyAccount.objects.none())
@@ -62,6 +93,7 @@ class PaymentForm(StyledForm):
         self.fields["supplier"].queryset = Party.objects.filter(is_supplier=True, active=True).order_by("name")
         self.fields["account"].queryset = MoneyAccount.objects.filter(active=True).order_by("kind", "name")
         self.fields["account"].label_from_instance = lambda account: f"{account.name} — {account.currency}"
+        add_operation_choice(self, CashOperation.Effect.PAY_PARTY, "pay-supplier")
 
 
 class TransferForm(StyledForm):
@@ -78,6 +110,7 @@ class TransferForm(StyledForm):
         self.fields["counter_account"].queryset = accounts
         self.fields["account"].label_from_instance = _transfer_label
         self.fields["counter_account"].label_from_instance = _transfer_label
+        add_operation_choice(self, CashOperation.Effect.TRANSFER, empty_label="Подобрать по счетам")
 
     def clean(self):
         cleaned = super().clean()
@@ -87,6 +120,10 @@ class TransferForm(StyledForm):
             self.add_error("counter_account", "Выберите два разных счёта.")
         if source and dest and source.currency != dest.currency:
             self.add_error("counter_account", "Перевод только между счетами одной валюты. Для разных валют нужен обмен.")
+        operation = cleaned.get("operation")
+        if operation is not None and source and dest:
+            if (operation.source_kind, operation.destination_kind) != (source.kind, dest.kind):
+                self.add_error("operation", "Эта операция для другой пары: касса или банк. Выберите «Подобрать по счетам».")
         return cleaned
 
 
@@ -105,6 +142,7 @@ class ConvertForm(StyledForm):
         self.fields["counter_account"].queryset = accounts
         self.fields["account"].label_from_instance = _account_label
         self.fields["counter_account"].label_from_instance = _account_label
+        add_operation_choice(self, CashOperation.Effect.CONVERT, "convert")
 
     def clean(self):
         cleaned = super().clean()
@@ -137,6 +175,7 @@ class CustomerReceiptForm(StyledForm):
         self.fields["party"].queryset = Party.objects.filter(is_customer=True, active=True).order_by("name")
         self.fields["account"].queryset = MoneyAccount.objects.filter(active=True).order_by("kind", "name")
         self.fields["account"].label_from_instance = _account_label
+        add_operation_choice(self, CashOperation.Effect.RECEIVE_FROM_PARTY, "receive-customer")
 
     def clean(self):
         cleaned = super().clean()
@@ -223,6 +262,7 @@ class ExpenseForm(StyledForm):
             f"{order.contract.number} / спец. {order.specification_number}" if order.contract_id else order.document.number
         )
         self.fields["order"].empty_label = "Не относится к закупке"
+        add_operation_choice(self, CashOperation.Effect.PAY_EXPENSE, "expense")
 
 
 def _balances():
@@ -340,7 +380,7 @@ def customer_receipt_create(request):
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
-            operation = CashOperation.objects.get(code="receive-customer", active=True)
+            operation = chosen_operation(data, "receive-customer")
             money = record_money(
                 operation=operation,
                 account=data["account"],
@@ -410,7 +450,7 @@ def payment_create(request):
         debts = _open_debts(data["supplier"], data["account"].currency)
         try:
             allocations = _allocations(request.POST, debts)
-            operation = CashOperation.objects.get(code="pay-supplier", active=True)
+            operation = chosen_operation(data, "pay-supplier")
             money = record_money(
                 operation=operation,
                 account=data["account"],
@@ -462,12 +502,7 @@ def transfer_create(request):
     form = TransferForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
-        operation = CashOperation.objects.filter(
-            effect=CashOperation.Effect.TRANSFER,
-            active=True,
-            source_kind=data["account"].kind,
-            destination_kind=data["counter_account"].kind,
-        ).first()
+        operation = data.get("operation") or transfer_operation(data["account"], data["counter_account"])
         if operation is None:
             form.add_error(None, "Нет операции перевода для этой пары кассы и банка.")
         else:
@@ -487,6 +522,20 @@ def transfer_create(request):
                 messages.success(request, f"Перевод {money.document.number} проведён.")
                 return redirect("money_detail", money.pk)
     return render(request, "ui/transfer_form.html", {"form": form})
+
+
+def transfer_operation(source, dest):
+    """The standard transfer for this pair of a cash desk and a bank."""
+    return (
+        CashOperation.objects.filter(
+            effect=CashOperation.Effect.TRANSFER,
+            active=True,
+            source_kind=source.kind,
+            destination_kind=dest.kind,
+        )
+        .order_by("pk")
+        .first()
+    )
 
 
 def _convert_preview(data):
@@ -517,7 +566,7 @@ def convert_create(request):
     if request.method == "POST" and request.POST.get("action") == "post" and form.is_valid():
         data = form.cleaned_data
         try:
-            operation = CashOperation.objects.get(code="convert", active=True)
+            operation = chosen_operation(data, "convert")
             money = record_money(
                 operation=operation,
                 account=data["account"],
@@ -563,7 +612,7 @@ def expense_create(request):
         data = form.cleaned_data
         try:
             money = record_money(
-                operation=_expense_operation(),
+                operation=data.get("operation") or _expense_operation(),
                 account=data["account"],
                 amount=data["amount"],
                 effective_date=data["effective_date"],
@@ -606,6 +655,7 @@ def _money_initial(money):
         "effective_date": document.effective_date,
         "note": document.note,
         "external_reference": money.external_reference,
+        "operation": money.operation_id,
     }
     if effect == CashOperation.Effect.PAY_PARTY:
         initial["supplier"] = money.party_id
@@ -704,6 +754,7 @@ def money_detail(request, pk):
                 "note": data.get("note") or "",
                 "external_reference": data.get("external_reference") or "",
                 "actor": request.user,
+                "operation": data.get("operation"),
             }
             try:
                 if effect == CashOperation.Effect.PAY_PARTY:
@@ -724,12 +775,7 @@ def money_detail(request, pk):
                         expense_category=data["category"], order=data.get("order"), shipment=data.get("shipment")
                     )
                 elif effect == CashOperation.Effect.TRANSFER:
-                    operation = CashOperation.objects.filter(
-                        effect=CashOperation.Effect.TRANSFER,
-                        active=True,
-                        source_kind=data["account"].kind,
-                        destination_kind=data["counter_account"].kind,
-                    ).first()
+                    operation = data.get("operation") or transfer_operation(data["account"], data["counter_account"])
                     if operation is None:
                         raise ValidationError("Нет операции перевода для этой пары кассы и банка.")
                     values.update(operation=operation, counter_account=data["counter_account"])

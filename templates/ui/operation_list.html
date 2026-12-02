@@ -3,19 +3,24 @@
 {% block breadcrumb %}Справочники / Виды операций{% endblock %}
 {% block heading %}Виды денежных операций{% endblock %}
 {% block content %}
-  <p class="mb-4 max-w-3xl text-sm text-slate-600">Список утверждённых операций. Новый вид с собственными правилами дебета и кредита отсюда не создаётся. Рабочие формы: оплата поставщику, поступление от покупателя, общий расход, расход поставки, перевод и конвертация.</p>
+  <p class="mb-4 max-w-3xl text-sm text-slate-600">{{ note }}</p>
+  <p class="mb-4"><a class="btn-primary" href="{% url 'operation_create' %}">Новый вид операции</a></p>
   <div class="card overflow-x-auto">
     <table class="data-table">
-      <thead class="bg-slate-50"><tr><th>Название</th><th>Код</th><th>Смысл</th><th>Состояние</th></tr></thead>
+      <thead class="bg-slate-50"><tr><th>Название</th><th>Что делает с деньгами</th><th>Группа / откуда → куда</th><th class="text-right">Документов</th><th>Состояние</th><th><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>
-        {% for row in operations %}
-          <tr>
-            <td>{{ row.name }}</td>
-            <td>{{ row.code }}</td>
-            <td>{{ row.get_effect_display }}</td>
-            <td>{% if row.active %}Доступна{% else %}Отключена{% endif %}</td>
-          </tr>
-        {% empty %}<tr><td colspan="4" class="px-3 py-8 text-center text-slate-500">Операций нет.</td></tr>{% endfor %}
+        {% for row in rows %}
+          {% with op=row.operation %}
+            <tr data-href="{% url 'operation_edit' op.pk %}">
+              <td><a class="underline" href="{% url 'operation_edit' op.pk %}">{{ op.name }}</a>{% if op.is_system %} <span class="badge">системная</span>{% endif %}<span class="block text-xs text-slate-500">{{ op.code }}</span></td>
+              <td>{{ op.get_effect_display }}</td>
+              <td class="text-sm text-slate-600">{% if op.category %}{{ op.get_category_display }}{% elif op.source_kind %}{% if op.source_kind == "CASH" %}Касса{% else %}Банк{% endif %} → {% if op.destination_kind == "CASH" %}Касса{% elif op.destination_kind == "BANK" %}Банк{% else %}—{% endif %}{% else %}—{% endif %}</td>
+              <td class="text-right tabular-nums">{{ op.used }}</td>
+              <td>{% if op.active %}Доступна{% else %}<span class="badge badge-warn">Отключена</span>{% endif %}</td>
+              <td class="text-right">{% include "ui/_row_menu.html" with items=row.menu open="" edit="" print="" delete="" toggle="" %}</td>
+            </tr>
+          {% endwith %}
+        {% empty %}<tr><td colspan="6" class="px-3 py-8 text-center text-slate-500">Операций нет.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
