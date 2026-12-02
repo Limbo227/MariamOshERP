@@ -28,6 +28,7 @@ from apps.finance.services import recognize_accountable, record_money
 from apps.finance.statements import (
     choices_for,
     delete_statement,
+    deposit_operation,
     load_statement,
     match_lines,
     post_line,
@@ -42,6 +43,7 @@ from apps.sales.models import Sale
 from apps.ui.fields import StyledForm, date_field, money_field, parse_day
 from apps.ui.formatting import format_money
 from apps.ui.http import erp_page, error_text, pager
+from apps.ui.money import add_operation_choice
 
 
 def _day(value, fallback):
@@ -590,3 +592,92 @@ def bank_statement_delete(request, pk):
     messages.success(request, f"Выписка {label} и её строки удалены. Документы учёта не изменились.")
     return redirect(f"{reverse('bank_statements')}?account={account_id}")
 
+
+# ---------- Взнос наличных в банк ----------
+
+
+class DepositForm(StyledForm):
+    account = forms.ModelChoiceField(label="Из кассы", queryset=MoneyAccount.objects.none())
+    counter_account = forms.ModelChoiceField(label="На счёт в банке", queryset=MoneyAccount.objects.none())
+    amount = money_field("Сумма")
+    effective_date = date_field("Дата")
+    counterparty = forms.CharField(label="Кто вносил", required=False, max_length=200)
+    note = forms.CharField(label="Комментарий", required=False, widget=forms.Textarea)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        accounts = MoneyAccount.objects.filter(active=True).order_by("currency", "name")
+        self.fields["account"].queryset = accounts.filter(kind=MoneyAccount.Kind.CASH)
+        self.fields["counter_account"].queryset = accounts.filter(kind=MoneyAccount.Kind.BANK)
+        self.fields["account"].label_from_instance = lambda a: f"{a.name} — {a.currency}"
+        self.fields["counter_account"].label_from_instance = lambda a: f"{a.name} — {a.currency}"
+        self.fields["counterparty"].widget.attrs["placeholder"] = "Например: Тагайкулов М.К."
+        add_operation_choice(
+            self,
+            CashOperation.Effect.TRANSFER,
+            "deposit-to-bank",
+            source_kind=MoneyAccount.Kind.CASH,
+            destination_kind=MoneyAccount.Kind.BANK,
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        cash, bank = cleaned.get("account"), cleaned.get("counter_account")
+        if cash and bank and cash.currency != bank.currency:
+            self.add_error("counter_account", "Касса и счёт должны быть в одной валюте.")
+        return cleaned
+
+
+def deposit_initial(request):
+    initial = {}
+    cash = None
+    if (request.GET.get("account") or "").isdigit():
+        cash = MoneyAccount.objects.filter(pk=request.GET["account"], kind=MoneyAccount.Kind.CASH).first()
+    if cash is None:
+        cash = MoneyAccount.objects.filter(active=True, kind=MoneyAccount.Kind.CASH).order_by("pk").first()
+    if cash is not None:
+        initial["account"] = cash.pk
+        bank = (
+            MoneyAccount.objects.filter(active=True, kind=MoneyAccount.Kind.BANK, currency=cash.currency).order_by("pk").first()
+        )
+        if bank is not None:
+            initial["counter_account"] = bank.pk
+    return initial
+
+
+@erp_page
+def deposit_create(request):
+    form = DepositForm(request.POST or None, initial=deposit_initial(request))
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            money = record_money(
+                operation=data.get("operation") or deposit_operation(),
+                account=data["account"],
+                counter_account=data["counter_account"],
+                amount=data["amount"],
+                effective_date=data["effective_date"],
+                counterparty=data.get("counterparty") or "",
+                note=data.get("note") or "",
+                actor=request.user,
+            )
+        except ValidationError as exc:
+            form.add_error(None, error_text(exc))
+        else:
+            messages.success(
+                request,
+                f"Взнос наличных {money.document.number}: {format_money(money.amount)} {money.account.currency} "
+                f"из «{money.account.name}» на «{money.counter_account.name}». Это не расход и не приход.",
+            )
+            return redirect(f"{reverse('cash_book')}?account={money.account_id}")
+    return render(
+        request,
+        "ui/cash_form.html",
+        {
+            "form": form,
+            "heading": "Взнос наличных в банк",
+            "note": "Наличные из кассы вносятся на счёт в банке. Это перевод между своими деньгами — не расход и не приход. "
+            "Когда загрузите выписку, строка «Пополнение счёта» на ту же дату и сумму найдётся в учёте сама.",
+            "button": "Провести взнос",
+        },
+    )

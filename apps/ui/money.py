@@ -646,6 +646,16 @@ MONEY_FORMS = {
 }
 
 
+def _is_deposit(money):
+    """Cash desk → bank: opens in «Взнос наличных в банк»."""
+    return (
+        money.operation.effect == CashOperation.Effect.TRANSFER
+        and money.account.kind == MoneyAccount.Kind.CASH
+        and money.counter_account is not None
+        and money.counter_account.kind == MoneyAccount.Kind.BANK
+    )
+
+
 def _money_initial(money):
     document = money.document
     effect = money.operation.effect
@@ -656,6 +666,7 @@ def _money_initial(money):
         "note": document.note,
         "external_reference": money.external_reference,
         "operation": money.operation_id,
+        "counterparty": money.counterparty,
     }
     if effect == CashOperation.Effect.PAY_PARTY:
         initial["supplier"] = money.party_id
@@ -729,6 +740,10 @@ def money_detail(request, pk):
     effect = money.operation.effect
     locked = money_edit_blocker(money)
     form_class = MONEY_FORMS.get(effect)
+    if _is_deposit(money):
+        from apps.ui.cashdesk import DepositForm
+
+        form_class = DepositForm
     form = None
     debts = []
     preview = None
@@ -779,6 +794,8 @@ def money_detail(request, pk):
                     if operation is None:
                         raise ValidationError("Нет операции перевода для этой пары кассы и банка.")
                     values.update(operation=operation, counter_account=data["counter_account"])
+                    if "counterparty" in data:
+                        values["counterparty"] = data.get("counterparty") or ""
                 elif effect == CashOperation.Effect.CONVERT:
                     values.update(
                         counter_account=data["counter_account"], destination_amount=data["destination_amount"]

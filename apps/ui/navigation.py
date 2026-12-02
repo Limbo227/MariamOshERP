@@ -64,6 +64,7 @@ SECTIONS = [
             ("expense_create", "Расход по статье"),
             ("shipment_expense_create", "Расход поставки"),
             ("accountable_issue", "Выдача под отчёт"),
+            ("deposit_create", "Взнос наличных в банк"),
             ("transfer_create", "Перевод между счетами"),
             ("convert_create", "Конвертация"),
         ],

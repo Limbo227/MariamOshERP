@@ -133,6 +133,7 @@ SECTIONS = {
         "accountable_return",
         "bank_statements",
         "bank_statement_delete",
+        "deposit_create",
     },
     "stock": {"stock_list", "move_list"},
     "reports": {"report_procurement", "report_shipments", "report_suppliers", "report_money"},

@@ -348,6 +348,29 @@ def test_loading_an_old_statement_again_adds_its_balances(desk):
     assert _counts(result) == (3, 1, 0) and BankStatement.objects.count() == 1
 
 
+def test_cash_deposit_goes_from_the_cash_desk_to_the_bank_and_the_statement_finds_it(desk):
+    response = desk.client.post(
+        reverse("deposit_create"),
+        {
+            "account": desk.cash.pk,
+            "counter_account": desk.bank.pk,
+            "amount": "50000",
+            "effective_date": "28/11/2026",
+            "counterparty": "Тагайкулов М.К.",
+        },
+    )
+    assert response.status_code == 302
+    money = MoneyDocument.objects.get(operation__code="deposit-to-bank")
+    assert money.counterparty == "Тагайкулов М.К."
+    assert money_balance(desk.cash) == Decimal("50000.00") and money_balance(desk.bank) == Decimal("50000.00")
+    deposit = _statement(("501", "IN", "50000.00", "Тагайкулов Мухаммед", "Пополнение счета от Эргешев Дастан"))
+    assert load_statement(account=desk.bank, raw=deposit)["matched"] == 1
+    assert BankLine.objects.get(number="501").money == money
+    # The document opens in the same form and keeps who brought the money.
+    page = desk.client.get(reverse("money_detail", args=[money.pk]))
+    assert "Кто вносил" in page.content.decode()
+
+
 def test_dates_are_typed_and_shown_as_day_month_year(desk):
     response = desk.client.post(
         reverse("expense_create"),

@@ -31,7 +31,7 @@
         <a class="btn-primary" href="{% url 'customer_receipt_create' %}?account={{ account.pk }}">{% icon "plus" "h-4 w-4" %}Приход</a>
         <a class="btn-ghost" href="{% url 'expense_create' %}?account={{ account.pk }}">Расход</a>
         {% if account.kind == "CASH" %}
-          <a class="btn-ghost" href="{% url 'transfer_create' %}?account={{ account.pk }}">Сдача в банк</a>
+          <a class="btn-ghost" href="{% url 'deposit_create' %}?account={{ account.pk }}">Взнос в банк</a>
           <a class="btn-ghost" href="{% url 'accountable_issue' %}?account={{ account.pk }}">Под отчёт</a>
         {% endif %}
         <button type="button" class="btn-ghost" onclick="window.print()">{% icon "print" "h-4 w-4" %}Печать</button>
