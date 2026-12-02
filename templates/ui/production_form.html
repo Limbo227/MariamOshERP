@@ -2,7 +2,7 @@
 {% load static ui_format %}
 {% block title %}{% if report %}Выпуск {{ report.document.number }}{% else %}Выпуск за день{% endif %} — Мариам-Ош ERP{% endblock %}
 {% block breadcrumb %}Производство / {% if report %}{{ report.document.number }}{% else %}Выпуск{% endif %}{% endblock %}
-{% block heading %}{% if report %}Выпуск {{ report.document.number }} от {{ report.document.effective_date|date:"d.m.Y" }}{% else %}Выпуск за день{% endif %}{% endblock %}
+{% block heading %}{% if report %}Выпуск {{ report.document.number }} от {{ report.document.effective_date|date:"d/m/Y" }}{% else %}Выпуск за день{% endif %}{% endblock %}
 {% block content %}
   {% if report %}
     {% url 'production_list' as close_url %}
@@ -20,7 +20,7 @@
     <fieldset class="space-y-4" {% if locked %}disabled{% endif %}>
     <div class="card flex flex-wrap items-end gap-4 p-4">
       <label class="text-sm font-medium">Дата выпуска
-        <input type="date" name="effective_date" value="{{ effective_date|date:'Y-m-d' }}" required class="field-input w-48">
+        <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="effective_date" value="{{ effective_date|date:'d/m/Y' }}" required class="field-input w-48">
       </label>
       <label class="min-w-64 flex-1 text-sm font-medium">Комментарий
         <input name="note" value="{{ note }}" placeholder="Например: смена Мамытова Р." class="field-input">

@@ -27,8 +27,8 @@
           {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
       </label>
-      <label class="text-sm">С<input type="date" name="date_from" value="{{ date_from }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
-      <label class="text-sm">По<input type="date" name="date_to" value="{{ date_to }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+      <label class="text-sm">С<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+      <label class="text-sm">По<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
       <button class="btn-ghost">Найти</button>
     </form>
     <a class="btn-primary" href="{% url 'shipment_create' %}">Новая поставка</a>
@@ -57,7 +57,7 @@
               </a>
               <span class="mt-0.5 block text-xs tabular-nums text-slate-500">пришло {{ shipment.ui_percent|pct }}</span>
             </td>
-            <td>{{ shipment.order.document.effective_date|date:"d.m.Y" }}</td>
+            <td>{{ shipment.order.document.effective_date|date:"d/m/Y" }}</td>
             <td>{{ shipment.departure_station|default:"—" }}{% if shipment.destination_station %} → {{ shipment.destination_station }}{% endif %}</td>
             <td class="text-right tabular-nums">
               <span class="block">{{ shipment.quantity|tons }}</span>
@@ -65,7 +65,7 @@
             </td>
             <td class="text-right tabular-nums">{% if shipment.ui_line %}{{ shipment.ui_line.price|money }} {{ shipment.order.currency }}{% else %}—{% endif %}</td>
             <td>{% include "ui/_state_chip.html" with status=shipment.status label=shipment.get_status_display %}</td>
-            <td>{% if shipment.departure_date %}{{ shipment.departure_date|date:"d.m.Y" }}{% else %}—{% endif %}</td>
+            <td>{% if shipment.departure_date %}{{ shipment.departure_date|date:"d/m/Y" }}{% else %}—{% endif %}</td>
             <td class="text-right">
               {% url 'shipment_delete' shipment.pk as delete_url %}
               {% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить поставку? Если она проведена, вес уйдёт со склада и долг поставщику снимется." %}

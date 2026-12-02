@@ -2,7 +2,7 @@
 {% load static ui_format %}
 {% block title %}{% if sale %}Продажа {{ sale.document.number }}{% else %}Продажа{% endif %} — Мариам-Ош ERP{% endblock %}
 {% block breadcrumb %}Продажи / {% if sale %}{{ sale.document.number }}{% else %}Новая{% endif %}{% endblock %}
-{% block heading %}{% if sale %}Продажа {{ sale.document.number }} от {{ sale.document.effective_date|date:"d.m.Y" }}{% else %}Продажа и отгрузка{% endif %}{% endblock %}
+{% block heading %}{% if sale %}Продажа {{ sale.document.number }} от {{ sale.document.effective_date|date:"d/m/Y" }}{% else %}Продажа и отгрузка{% endif %}{% endblock %}
 {% block content %}
   {% if sale %}
     {% url 'sale_list' as close_url %}
@@ -29,7 +29,7 @@
             </select>
           </label>
           <label class="text-sm font-medium">Дата
-            <input type="date" name="effective_date" value="{{ form.effective_date|date:'Y-m-d' }}" required class="field-input w-44">
+            <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="effective_date" value="{{ form.effective_date|date:'d/m/Y' }}" required class="field-input w-44">
           </label>
         </div>
         <div id="customer-box" class="mt-4 border-t border-line pt-4">{% include "ui/_customer_position.html" %}</div>

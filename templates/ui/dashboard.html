@@ -169,7 +169,7 @@
               <td class="px-3 py-2">
                 {% if order.contract_id %}{{ order.contract.number }} / {{ order.specification_number }}{% else %}—{% endif %}
               </td>
-              <td class="whitespace-nowrap px-3 py-2">{{ order.document.effective_date|date:"d.m.Y" }}</td>
+              <td class="whitespace-nowrap px-3 py-2">{{ order.document.effective_date|date:"d/m/Y" }}</td>
               <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ order.planned|money }}</td>
               <td class="px-3 py-2">{{ order.currency }}</td>
               <td class="px-3 py-2">
@@ -232,8 +232,8 @@
                 {% endif %}
               </td>
               <td class="whitespace-nowrap px-3 py-2">
-                {{ shipment.departure_date|date:"d.m.Y" }}
-                {% if shipment.arrival_date %} / {{ shipment.arrival_date|date:"d.m.Y" }}{% else %} / ожидается{% endif %}
+                {{ shipment.departure_date|date:"d/m/Y" }}
+                {% if shipment.arrival_date %} / {{ shipment.arrival_date|date:"d/m/Y" }}{% else %} / ожидается{% endif %}
               </td>
             </tr>
           {% empty %}
@@ -263,7 +263,7 @@
         <tbody>
           {% for operation in recent_operations %}
             <tr class="border-t border-slate-100">
-              <td class="whitespace-nowrap px-3 py-2">{{ operation.date|date:"d.m.Y" }}</td>
+              <td class="whitespace-nowrap px-3 py-2">{{ operation.date|date:"d/m/Y" }}</td>
               <td class="whitespace-nowrap px-3 py-2"><a class="underline" href="{{ operation.url }}">{{ operation.kind }} {{ operation.number }}</a></td>
               <td class="px-3 py-2">{{ operation.party }}</td>
               <td class="px-3 py-2">

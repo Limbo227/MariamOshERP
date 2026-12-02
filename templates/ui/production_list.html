@@ -15,7 +15,7 @@
         {% for row in rows %}
           {% url 'production_detail' row.report.pk as open_url %}
           <tr class="{% if row.cancelled %}text-slate-400 line-through{% endif %}" data-href="{{ open_url }}">
-            <td class="whitespace-nowrap">{{ row.report.document.effective_date|date:"d.m.Y" }}</td>
+            <td class="whitespace-nowrap">{{ row.report.document.effective_date|date:"d/m/Y" }}</td>
             <td class="whitespace-nowrap"><a class="font-medium text-accent-ink underline" href="{% url 'production_detail' row.report.pk %}">{{ row.report.document.number }}</a></td>
             <td class="max-w-xl text-slate-600">{{ row.products|truncatechars:120 }}</td>
             <td class="text-right tabular-nums">{{ row.sacks }}</td>

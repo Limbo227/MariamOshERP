@@ -86,7 +86,7 @@ def _attention(day):
         items.append(
             {
                 "level": "warn",
-                "title": f"Поставка №{shipment.pk} прибыла {shipment.arrival_date:%d.%m}, не проведена",
+                "title": f"Поставка №{shipment.pk} прибыла {shipment.arrival_date:%d/%m/%Y}, не проведена",
                 "note": f"{shipment.wagon_count} ваг., вес по документам {shipment.quantity:,.0f} кг".replace(",", " "),
                 "url": reverse("shipment_detail", args=[shipment.pk]),
             }

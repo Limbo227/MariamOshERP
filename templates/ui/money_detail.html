@@ -2,7 +2,7 @@
 {% load ui_format %}
 {% block title %}{{ money.operation.name }} {{ money.document.number }} — Мариам-Ош ERP{% endblock %}
 {% block breadcrumb %}Финансы / {{ money.document.number }}{% endblock %}
-{% block heading %}{{ money.operation.name }} {{ money.document.number }} от {{ money.document.effective_date|date:"d.m.Y" }}{% endblock %}
+{% block heading %}{{ money.operation.name }} {{ money.document.number }} от {{ money.document.effective_date|date:"d/m/Y" }}{% endblock %}
 {% block content %}
   {% url 'finance_home' as close_url %}
   {% if form %}
@@ -12,7 +12,7 @@
   {% endif %}
   {% if reversal %}
     <div class="mb-4 max-w-3xl rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
-      <p class="font-semibold">Отменён {{ reversal.effective_date|date:"d.m.Y" }}</p>
+      <p class="font-semibold">Отменён {{ reversal.effective_date|date:"d/m/Y" }}</p>
       <p>Причина: {{ reversal.note|default:"не указана" }}</p>
     </div>
   {% endif %}
@@ -46,7 +46,7 @@
       </form>
     {% else %}
       <dl class="card grid gap-4 p-5 sm:grid-cols-2">
-        <div><dt class="text-xs text-slate-500">Дата</dt><dd>{{ money.document.effective_date|date:"d.m.Y" }}</dd></div>
+        <div><dt class="text-xs text-slate-500">Дата</dt><dd>{{ money.document.effective_date|date:"d/m/Y" }}</dd></div>
         <div><dt class="text-xs text-slate-500">Счёт</dt><dd>{{ money.account.name }} ({{ money.account.currency }})</dd></div>
         <div><dt class="text-xs text-slate-500">Сумма</dt><dd class="tabular-nums {% if reversal %}text-slate-400 line-through{% endif %}">{{ money.amount|money }} {{ money.account.currency }}</dd></div>
         {% if money.counter_account %}<div><dt class="text-xs text-slate-500">Второй счёт</dt><dd>{{ money.counter_account.name }} ({{ money.counter_account.currency }})</dd></div>{% endif %}

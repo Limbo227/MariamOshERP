@@ -1,4 +1,3 @@
-from datetime import date
 
 from django.db.models import Q
 from django.shortcuts import render
@@ -8,16 +7,12 @@ from apps.core.models import Document
 from apps.finance.models import MoneyDocument
 from apps.inventory.models import GoodsReceipt, Product, ProductCategory, StockMove, Warehouse
 from apps.inventory.queries import stock_by_warehouse
+from apps.ui.fields import parse_day
 from apps.ui.http import erp_page, pager, show_cancelled, without_cancelled
 
 
 def _as_of(value):
-    if not value:
-        return None
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        return None
+    return parse_day(value)
 
 
 @erp_page
@@ -54,8 +49,8 @@ def move_list(request):
     qs = StockMove.objects.select_related("document", "product", "location__warehouse").order_by("-effective_date", "-pk")
     warehouse = request.GET.get("warehouse", "")
     product = request.GET.get("product", "")
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
+    date_from = parse_day(request.GET.get("date_from", ""))
+    date_to = parse_day(request.GET.get("date_to", ""))
     if warehouse:
         qs = qs.filter(location__warehouse_id=warehouse)
     if product:

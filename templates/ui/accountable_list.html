@@ -24,7 +24,7 @@
       <tbody>
         {% for row in rows %}
           <tr data-href="{% url 'money_detail' row.item.document.money.pk %}">
-            <td class="whitespace-nowrap">{{ row.item.effective_date|date:"d.m.Y" }}</td>
+            <td class="whitespace-nowrap">{{ row.item.effective_date|date:"d/m/Y" }}</td>
             <td class="whitespace-nowrap"><a class="font-medium text-accent-ink underline" href="{% url 'money_detail' row.item.document.money.pk %}">{{ row.item.document.number }}</a></td>
             <td>{{ row.item.party.name }}</td>
             <td class="max-w-sm text-slate-600">{{ row.item.document.note|default:"—"|truncatechars:80 }}</td>

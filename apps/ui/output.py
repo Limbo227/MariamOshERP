@@ -1,6 +1,5 @@
 """Выпуск продукции: the technologist types what was packed today, product by product."""
 
-from datetime import date
 from decimal import Decimal
 
 from django.contrib import messages
@@ -17,6 +16,7 @@ from apps.inventory.checks import counts_in_sacks, packed_weight_kg
 from apps.inventory.models import Product, StockMove
 from apps.production.models import OutputLine, ProductionReport
 from apps.production.services import record_daily_output, update_daily_output
+from apps.ui.fields import parse_day
 from apps.ui.formatting import format_qty
 from apps.ui.http import erp_page, error_text, pager
 from apps.ui.lines import Catalog, blank_rows, finished_products, read_rows
@@ -101,10 +101,11 @@ def _output_page(request, report=None):
     error = ""
     if request.method == "POST" and not locked:
         note = (request.POST.get("note") or "").strip()
-        try:
-            effective_date = date.fromisoformat(request.POST.get("effective_date") or "")
-        except ValueError:
-            error = "Укажите дату выпуска."
+        typed = parse_day(request.POST.get("effective_date"))
+        if typed is None:
+            error = "Укажите дату выпуска в виде ДД/ММ/ГГГГ."
+        else:
+            effective_date = typed
         rows, shown, bad = read_rows(request, catalog)
         if not bad and not error:
             try:

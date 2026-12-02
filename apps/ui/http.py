@@ -112,7 +112,6 @@ def error_text(exc):
 
 def cancel_request(request):
     """Read date and reason of a document cancellation. Returns (None, "") after adding an error message."""
-    from datetime import date
 
     from django.contrib import messages
     from django.utils import timezone
@@ -124,11 +123,13 @@ def cancel_request(request):
     when = request.POST.get("effective_date") or ""
     if not when:
         return timezone.localdate(), note
-    try:
-        return date.fromisoformat(when), note
-    except ValueError:
-        messages.error(request, "Укажите дату отмены.")
+    from apps.ui.fields import parse_day
+
+    day = parse_day(when)
+    if day is None:
+        messages.error(request, "Укажите дату отмены в виде ДД/ММ/ГГГГ.")
         return None, ""
+    return day, note
 
 
 def show_cancelled(request):

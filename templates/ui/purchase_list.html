@@ -14,8 +14,8 @@
           {% for row in suppliers %}<option value="{{ row.pk }}" {% if supplier == row.pk|stringformat:"s" %}selected{% endif %}>{{ row.name }}</option>{% endfor %}
         </select>
       </label>
-      <label class="text-sm">С<input type="date" name="date_from" value="{{ date_from }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
-      <label class="text-sm">По<input type="date" name="date_to" value="{{ date_to }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+      <label class="text-sm">С<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+      <label class="text-sm">По<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
       <label class="text-sm">Состояние
         <select name="status" class="mt-1 block rounded-md border border-slate-300 px-3 py-2">
           <option value="">Все</option>
@@ -36,7 +36,7 @@
         {% for order in page %}
           <tr class="border-t border-slate-100">
             <td class="px-3 py-2"><a class="underline" href="{% url 'purchase_detail' order.pk %}">{{ order.document.number }}</a></td>
-            <td class="px-3 py-2">{{ order.document.effective_date|date:"d.m.Y" }}</td>
+            <td class="px-3 py-2">{{ order.document.effective_date|date:"d/m/Y" }}</td>
             <td class="px-3 py-2">{{ order.supplier.name }}</td>
             <td class="px-3 py-2">{% if order.contract %}{{ order.contract.number }}{% else %}—{% endif %}</td>
             <td class="px-3 py-2">{{ order.specification_number|default:"—" }}</td>

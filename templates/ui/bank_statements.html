@@ -50,7 +50,7 @@
           {% for row in rows %}
             {% with line=row.line %}
               <tr>
-                <td class="whitespace-nowrap">{{ line.date|date:"d.m.Y" }}</td>
+                <td class="whitespace-nowrap">{{ line.date|date:"d/m/Y" }}</td>
                 <td class="whitespace-nowrap text-slate-500">{{ line.number }}</td>
                 <td class="max-w-md"><span class="font-medium">{{ line.counterparty|default:"—" }}</span><span class="block text-xs text-slate-500">{{ line.purpose|truncatechars:140 }}</span></td>
                 <td class="whitespace-nowrap text-right tabular-nums text-emerald-700">{% if line.direction == "IN" %}{{ line.amount|money }}{% endif %}</td>

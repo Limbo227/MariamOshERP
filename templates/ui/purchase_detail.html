@@ -83,9 +83,9 @@
               {% if row.shipment %}<a class="underline" href="{% url 'shipment_detail' row.shipment.pk %}">{{ row.shipment.pk }}</a>{% elif row.receipt %}<a class="underline" href="{% url 'receipt_detail' row.receipt.pk %}">{{ row.receipt.document.number }}</a>{% else %}—{% endif %}
             </td>
             <td class="px-3 py-2">{{ row.station|default:"—" }}</td>
-            <td class="px-3 py-2">{% if row.departure %}{{ row.departure|date:"d.m.Y" }}{% else %}—{% endif %}</td>
+            <td class="px-3 py-2">{% if row.departure %}{{ row.departure|date:"d/m/Y" }}{% else %}—{% endif %}</td>
             <td class="px-3 py-2">
-              {% if row.receipt %}<a class="underline" href="{% url 'receipt_detail' row.receipt.pk %}">{{ row.arrival|date:"d.m.Y" }}</a>{% elif row.arrival %}{{ row.arrival|date:"d.m.Y" }}{% else %}—{% endif %}
+              {% if row.receipt %}<a class="underline" href="{% url 'receipt_detail' row.receipt.pk %}">{{ row.arrival|date:"d/m/Y" }}</a>{% elif row.arrival %}{{ row.arrival|date:"d/m/Y" }}{% else %}—{% endif %}
             </td>
             <td class="px-3 py-2 text-right tabular-nums">{{ row.wagons|default:"—" }}</td>
             <td class="px-3 py-2 text-right tabular-nums">{{ row.quantity|qty }}</td>
@@ -117,7 +117,7 @@
       <tbody>
         {% for row in statement.payments %}
           <tr class="border-t border-slate-100 align-top">
-            <td class="px-3 py-2">{{ row.date|date:"d.m.Y" }}</td>
+            <td class="px-3 py-2">{{ row.date|date:"d/m/Y" }}</td>
             <td class="px-3 py-2">
               {% if row.money %}<a class="underline" href="{% url 'money_detail' row.money.pk %}">{{ row.document.number }}</a>{% else %}{{ row.document.number }}{% endif %}
             </td>

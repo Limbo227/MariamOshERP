@@ -18,10 +18,10 @@
           </select>
         </label>
         <label class="text-sm">С
-          <input type="date" name="date_from" value="{{ date_from|date:'Y-m-d' }}" class="field-input w-40">
+          <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|date:'d/m/Y' }}" class="field-input w-40">
         </label>
         <label class="text-sm">По
-          <input type="date" name="date_to" value="{{ date_to|date:'Y-m-d' }}" class="field-input w-40">
+          <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|date:'d/m/Y' }}" class="field-input w-40">
         </label>
         <button class="btn-ghost">Показать</button>
         <a class="btn-ghost" href="?account={{ account.pk }}&date_from={{ yesterday|date:'Y-m-d' }}&date_to={{ yesterday|date:'Y-m-d' }}" title="Предыдущий день">←</a>
@@ -37,7 +37,7 @@
         <button type="button" class="btn-ghost" onclick="window.print()">{% icon "print" "h-4 w-4" %}Печать</button>
       </div>
     </div>
-    <p class="mb-3 text-sm text-slate-600">{{ account.name }} · {{ account.currency }} · {% if date_from == date_to %}{{ date_from|date:"d.m.Y" }}{% else %}{{ date_from|date:"d.m.Y" }} — {{ date_to|date:"d.m.Y" }}{% endif %}</p>
+    <p class="mb-3 text-sm text-slate-600">{{ account.name }} · {{ account.currency }} · {% if date_from == date_to %}{{ date_from|date:"d/m/Y" }}{% else %}{{ date_from|date:"d/m/Y" }} — {{ date_to|date:"d/m/Y" }}{% endif %}</p>
     <div class="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <div class="card p-4"><span class="text-sm text-slate-500">Остаток на начало</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ opening|money }} <span class="text-sm font-normal text-slate-500">{{ account.currency }}</span></p></div>
       <div class="card p-4"><span class="text-sm text-slate-500">Приход</span><p class="mt-1 text-xl font-semibold tabular-nums text-emerald-700">{{ income|money }}</p></div>
@@ -51,7 +51,7 @@
           <tr class="text-slate-500"><td></td><td colspan="6">Остаток на начало</td><td class="text-right tabular-nums">{{ opening|money }}</td></tr>
           {% for row in rows %}
             <tr {% if row.money %}data-href="{% url 'money_detail' row.money.pk %}"{% endif %}>
-              <td class="whitespace-nowrap">{{ row.move.effective_date|date:"d.m.Y" }}</td>
+              <td class="whitespace-nowrap">{{ row.move.effective_date|date:"d/m/Y" }}</td>
               <td class="whitespace-nowrap">{% if row.money %}<a class="font-medium text-accent-ink underline" href="{% url 'money_detail' row.money.pk %}">{{ row.move.document.number }}</a>{% else %}{{ row.move.document.number }}{% endif %}</td>
               <td class="text-right tabular-nums">{% if row.income %}{{ row.income|money }}{% endif %}</td>
               <td class="text-right tabular-nums">{% if row.spent %}{{ row.spent|money }}{% endif %}</td>

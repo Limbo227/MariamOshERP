@@ -16,6 +16,15 @@ def qty(value):
 
 
 @register.filter
+def dmy(value):
+    """A date as ДД/ММ/ГГГГ. Takes a date or the text of one (also 2026-12-02); empty otherwise."""
+    from apps.ui.fields import DATE_FORMAT, parse_day
+
+    day = parse_day(value)
+    return day.strftime(DATE_FORMAT) if day else ""
+
+
+@register.filter
 def unit(code):
     return unit_label(code)
 
@@ -171,8 +180,8 @@ def nav_class(request, *names):
 @register.simple_tag
 def tab_class(request, *names):
     if _url_name(request) in names:
-        return "border-b-2 border-teal-brand px-3 py-2 text-sm font-semibold text-teal-800 no-underline"
-    return "border-b-2 border-transparent px-3 py-2 text-sm text-slate-600 no-underline hover:text-slate-900"
+        return "whitespace-nowrap border-b-2 border-teal-brand px-3 py-2 text-sm font-semibold text-teal-800 no-underline"
+    return "whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm text-slate-600 no-underline hover:text-slate-900"
 
 
 @register.simple_tag

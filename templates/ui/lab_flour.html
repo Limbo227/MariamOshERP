@@ -7,7 +7,7 @@
   {% include "ui/_lab_tabs.html" %}
   <p class="mb-4 max-w-3xl text-sm text-slate-600">Пробы в течение смены. Лаборант вносит замеры, технолог пишет решение, если есть отклонение. Только наблюдение — выпуск и продажу не блокирует.</p>
   <div class="mb-4 grid gap-3 sm:grid-cols-2">
-    <div class="card p-4"><span class="text-sm text-slate-500">Проб за {{ day|date:"d.m.Y" }}</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ rows|length }}</p></div>
+    <div class="card p-4"><span class="text-sm text-slate-500">Проб за {{ day|date:"d/m/Y" }}</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ rows|length }}</p></div>
     <div class="card p-4"><span class="text-sm text-slate-500">Отклонения</span><p class="mt-1 text-xl font-semibold tabular-nums {% if deviations %}text-red-700{% endif %}">{{ deviations|length }}</p>{% for row in deviations %}<span class="block text-xs text-slate-500">{{ row.check.get_grade_display }} {{ row.check.checked_at|time:"H:i" }}</span>{% endfor %}</div>
   </div>
   <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -16,7 +16,7 @@
         <div class="flex items-center justify-between gap-3 p-3">
           <h2 class="text-base font-semibold">Пробы</h2>
           <form method="get" class="flex items-center gap-2">
-            <input type="date" name="day" value="{{ day|date:'Y-m-d' }}" class="field-input w-44" onchange="this.form.submit()">
+            <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="day" value="{{ day|date:'d/m/Y' }}" class="field-input w-44" onchange="this.form.submit()">
           </form>
         </div>
         <table class="data-table">

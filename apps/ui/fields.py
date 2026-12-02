@@ -1,6 +1,34 @@
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from django import forms
+
+# Dates are shown and typed as ДД/ММ/ГГГГ everywhere. Older links with 2026-12-02 still work.
+DATE_FORMAT = "%d/%m/%Y"
+DATE_INPUTS = ["%d/%m/%Y", "%d.%m.%Y", "%Y-%m-%d"]
+DATE_ATTRS = {
+    "data-date": "1",
+    "placeholder": "ДД/ММ/ГГГГ",
+    "autocomplete": "off",
+    "inputmode": "numeric",
+    "maxlength": "10",
+}
+
+
+def parse_day(value, fallback=None):
+    """A date from ДД/ММ/ГГГГ, ДД.ММ.ГГГГ or ГГГГ-ММ-ДД; ``fallback`` when empty or wrong."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = (value or "").strip()
+    for pattern in DATE_INPUTS:
+        try:
+            return datetime.strptime(text, pattern).date()
+        except ValueError:
+            continue
+    return fallback
+
 
 INPUT = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
 BLANK = "— выберите —"
@@ -42,10 +70,12 @@ def style_fields(form):
         if isinstance(widget, forms.Textarea):
             widget.attrs.setdefault("rows", 3)
         if isinstance(field, forms.DateField):
-            widget.input_type = "date"
-            widget.format = "%Y-%m-%d"
+            widget.input_type = "text"
+            widget.format = DATE_FORMAT
+            widget.attrs.update(DATE_ATTRS)
             field.localize = False
-            field.input_formats = ["%Y-%m-%d", "%d.%m.%Y"]
+            field.input_formats = DATE_INPUTS
+            field.error_messages["invalid"] = "Введите дату в виде ДД/ММ/ГГГГ."
 
 
 class StyledForm(forms.Form):

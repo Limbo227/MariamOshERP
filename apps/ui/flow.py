@@ -27,7 +27,7 @@ from apps.procurement.services import (
     unpost_shipment,
 )
 from apps.quality.services import wagon_states
-from apps.ui.fields import LooseDecimalField, StyledForm, date_field, qty_field
+from apps.ui.fields import LooseDecimalField, StyledForm, date_field, parse_day, qty_field
 from apps.ui.figures import fill_percent, order_figures
 from apps.ui.formatting import format_money, format_qty, unit_label
 from apps.ui.http import (
@@ -198,8 +198,8 @@ def shipment_list(request):
     supplier = request.GET.get("supplier", "")
     contract = request.GET.get("contract", "")
     status = request.GET.get("status", "")
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
+    date_from = parse_day(request.GET.get("date_from", ""))
+    date_to = parse_day(request.GET.get("date_to", ""))
     if q:
         qs = qs.filter(
             Q(wagons__wagon_number__icontains=q)
@@ -564,8 +564,8 @@ def receipt_list(request):
     )
     q = request.GET.get("q", "").strip()
     supplier = request.GET.get("supplier", "")
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
+    date_from = parse_day(request.GET.get("date_from", ""))
+    date_to = parse_day(request.GET.get("date_to", ""))
     if q:
         qs = qs.filter(Q(document__number__icontains=q) | Q(supplier__name__icontains=q))
     if supplier:

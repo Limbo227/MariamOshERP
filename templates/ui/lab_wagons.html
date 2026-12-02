@@ -44,7 +44,7 @@
               </td>
             {% endfor %}
             <td><span class="badge badge-{{ row.status.kind }}">{{ row.status.label }}</span></td>
-            <td class="whitespace-nowrap text-sm text-slate-600">{% if row.analysis %}{{ row.analysis.analyst.get_full_name|default:row.analysis.analyst.get_username|default:"—" }}<span class="block text-xs">{{ row.analysis.analysed_on|date:"d.m.Y" }}</span>{% else %}—{% endif %}</td>
+            <td class="whitespace-nowrap text-sm text-slate-600">{% if row.analysis %}{{ row.analysis.analyst.get_full_name|default:row.analysis.analyst.get_username|default:"—" }}<span class="block text-xs">{{ row.analysis.analysed_on|date:"d/m/Y" }}</span>{% else %}—{% endif %}</td>
             <td class="text-right"><a class="{% if row.analysis %}btn-ghost{% else %}btn-primary{% endif %}" href="{{ open_url }}">{% if row.analysis %}Открыть{% else %}Анализ{% endif %}</a></td>
           </tr>
         {% empty %}

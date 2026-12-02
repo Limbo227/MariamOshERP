@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui_format %}
+{% load static ui_format %}
 {% block body %}
   <div class="min-h-screen bg-canvas text-ink md:flex">
     <input id="nav-toggle" type="checkbox" class="peer sr-only">
@@ -48,7 +48,7 @@
           </div>
         </div>
         <div class="flex items-center gap-3 text-sm">
-          <span class="hidden text-slate-500 lg:inline">{% now "j E Y" %}</span>
+          <span class="hidden text-slate-500 lg:inline">{% now "d/m/Y" %}</span>
           <span class="hidden h-8 w-8 place-items-center rounded-full bg-accent-soft text-xs font-bold text-accent-ink sm:grid" title="{{ user.get_username }}">{{ user.get_username|slice:":2"|upper }}</span>
         </div>
       </header>
@@ -64,6 +64,7 @@
       </main>
     </div>
   </div>
+  <script src="{% static 'js/dates.js' %}"></script>
   <script>
     document.addEventListener("submit", function (event) {
       var form = event.target;

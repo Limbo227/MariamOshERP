@@ -235,3 +235,18 @@ def test_statement_screen_uploads_posts_recognised_and_skips(desk):
 def test_finance_pages_open(desk):
     for name in ("cash_book", "accountable_list", "accountable_issue", "accountable_report", "accountable_return", "bank_statements", "customer_debts", "expense_create", "customer_receipt_create"):
         assert desk.client.get(reverse(name)).status_code == 200, name
+
+
+def test_dates_are_typed_and_shown_as_day_month_year(desk):
+    response = desk.client.post(
+        reverse("expense_create"),
+        {"article": desk.fuel.pk, "account": desk.cash.pk, "amount": "100", "effective_date": "28/11/2026"},
+    )
+    assert response.status_code == 302
+    money = MoneyDocument.objects.get(operation__code="expense")
+    assert money.document.effective_date == DAY
+    page = desk.client.get(reverse("cash_book"), {"account": desk.cash.pk, "date_from": "28/11/2026", "date_to": "28/11/2026"})
+    body = page.content.decode()
+    assert page.context["date_from"] == DAY
+    assert 'value="28/11/2026"' in body and "28/11/2026" in body
+    assert "28.11.2026" not in body and "2026-11-28" not in body.split("href")[0]

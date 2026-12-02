@@ -25,7 +25,7 @@
         {% for row in products %}<option value="{{ row.pk }}" {% if product == row.pk|stringformat:"s" %}selected{% endif %}>{{ row.name }}</option>{% endfor %}
       </select>
     </label>
-    <label class="text-sm">На дату<input type="date" name="as_of" value="{{ as_of }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+    <label class="text-sm">На дату<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="as_of" value="{{ as_of|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
     <button class="btn-ghost">Показать</button>
   </form>
   <div class="card overflow-x-auto">

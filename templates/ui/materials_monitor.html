@@ -40,7 +40,7 @@
         {% for order in page %}
           <tr>
             <td><a class="underline" href="{% url 'purchase_detail' order.pk %}">{{ order.document.number }}</a></td>
-            <td>{{ order.document.effective_date|date:"d.m.Y" }}</td>
+            <td>{{ order.document.effective_date|date:"d/m/Y" }}</td>
             <td>{{ order.supplier.name }}</td>
             <td>{% for line in order.ui_lines %}{{ line.product.name }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td>
             <td class="text-right tabular-nums">{{ order.fig.planned_qty|qty }}</td>

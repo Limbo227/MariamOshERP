@@ -63,6 +63,8 @@ AUTH_PASSWORD_VALIDATORS = [
 LANGUAGE_CODE = "ru"
 LANGUAGES = [("ru", "Русский")]
 TIME_ZONE = "Asia/Bishkek"
+# Dates as ДД/ММ/ГГГГ: config/formats/ru/formats.py overrides the Russian locale.
+FORMAT_MODULE_PATH = ["config.formats"]
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "/static/"

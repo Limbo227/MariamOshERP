@@ -50,8 +50,8 @@
         <option value="status" {% if sort == "status" %}selected{% endif %}>Состояние</option>
       </select>
     </label>
-    <label class="text-sm">С<input type="date" name="date_from" value="{{ date_from }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
-    <label class="text-sm">По<input type="date" name="date_to" value="{{ date_to }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+    <label class="text-sm">С<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+    <label class="text-sm">По<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
     <button class="btn-ghost">Показать</button>
     <a class="btn-primary" href="{% url 'wheat_export' %}?{{ request.GET.urlencode }}">Excel</a>
   </form>
@@ -121,8 +121,8 @@
                             {% for item in row.shipments %}
                               <tr>
                                 <td><a class="underline" href="{% url 'shipment_detail' item.shipment.pk %}">{{ item.shipment.pk }}</a></td>
-                                <td>{% if item.shipment.departure_date %}{{ item.shipment.departure_date|date:"d.m.Y" }}{% else %}—{% endif %}</td>
-                                <td>{% if item.shipment.arrival_date %}{{ item.shipment.arrival_date|date:"d.m.Y" }}{% else %}—{% endif %}</td>
+                                <td>{% if item.shipment.departure_date %}{{ item.shipment.departure_date|date:"d/m/Y" }}{% else %}—{% endif %}</td>
+                                <td>{% if item.shipment.arrival_date %}{{ item.shipment.arrival_date|date:"d/m/Y" }}{% else %}—{% endif %}</td>
                                 <td>{{ item.shipment.departure_station|default:"—" }}</td>
                                 <td class="text-right tabular-nums">{{ item.shipment.wagon_count }}</td>
                                 <td class="text-right tabular-nums">{{ item.shipment.quantity|qty }}</td>

@@ -1,6 +1,5 @@
 """Лаборатория: паспорт поставки, анализы вагонов, контроль муки. Только наблюдение — ничего не блокирует."""
 
-from datetime import date
 
 from django import forms
 from django.contrib import messages
@@ -22,7 +21,7 @@ from apps.quality.services import (
     wheat_cells,
     wheat_columns,
 )
-from apps.ui.fields import LooseDecimalField, StyledModelForm
+from apps.ui.fields import LooseDecimalField, StyledModelForm, parse_day
 from apps.ui.http import erp_page, pager
 
 WHEAT_KEYS = [key for key, *_rest in WHEAT]
@@ -198,10 +197,7 @@ def lab_passport(request, shipment_pk):
 
 
 def _day(value):
-    try:
-        return date.fromisoformat(value) if value else timezone.localdate()
-    except ValueError:
-        return timezone.localdate()
+    return parse_day(value, timezone.localdate())
 
 
 @erp_page

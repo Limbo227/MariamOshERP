@@ -19,7 +19,7 @@
   </div>
   <dl class="mb-4 grid gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-3">
     <div><dt class="text-xs text-slate-500">Поставщик</dt><dd>{{ contract.supplier.name }}</dd></div>
-    <div><dt class="text-xs text-slate-500">Срок</dt><dd>{{ contract.contract_date|date:"d.m.Y" }} — {% if contract.end_date %}{{ contract.end_date|date:"d.m.Y" }}{% else %}бессрочно{% endif %}</dd></div>
+    <div><dt class="text-xs text-slate-500">Срок</dt><dd>{{ contract.contract_date|date:"d/m/Y" }} — {% if contract.end_date %}{{ contract.end_date|date:"d/m/Y" }}{% else %}бессрочно{% endif %}</dd></div>
     <div><dt class="text-xs text-slate-500">Валюта</dt><dd>{{ contract.currency }}</dd></div>
     <div><dt class="text-xs text-slate-500">Условие поставки</dt><dd>{{ contract.delivery_term|default:"—" }}</dd></div>
     <div><dt class="text-xs text-slate-500">Оплата</dt><dd>{% if contract.prepayment_percent is not None %}Предоплата {{ contract.prepayment_percent|qty }} %{% if contract.payment_terms %}. {% endif %}{% endif %}{{ contract.payment_terms|default:"" }}{% if contract.prepayment_percent is None and not contract.payment_terms %}—{% endif %}</dd></div>

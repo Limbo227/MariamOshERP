@@ -2,7 +2,7 @@
 {% load ui_format %}
 {% block title %}Приёмка {{ receipt.document.number }} — Мариам-Ош ERP{% endblock %}
 {% block breadcrumb %}Закупка товаров / Приёмка {{ receipt.document.number }}{% endblock %}
-{% block heading %}Приёмка {{ receipt.document.number }} от {{ receipt.document.effective_date|date:"d.m.Y" }}{% endblock %}
+{% block heading %}Приёмка {{ receipt.document.number }} от {{ receipt.document.effective_date|date:"d/m/Y" }}{% endblock %}
 {% block content %}
   {% include "ui/_buying_tabs.html" %}
   {% url 'receipt_list' as close_url %}
@@ -14,7 +14,7 @@
   {% if source_shipment %}<p class="mb-4 text-sm"><a class="text-accent-ink underline" href="{% url 'shipment_detail' source_shipment.pk %}">Открыть поставку №{{ source_shipment.pk }}</a></p>{% endif %}
   {% if reversal %}
     <div class="mb-4 max-w-3xl rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
-      <p class="font-semibold">Отменена {{ reversal.effective_date|date:"d.m.Y" }}</p>
+      <p class="font-semibold">Отменена {{ reversal.effective_date|date:"d/m/Y" }}</p>
       <p>Причина: {{ reversal.note|default:"не указана" }}</p>
     </div>
   {% endif %}
@@ -32,11 +32,11 @@
       </form>
     {% else %}
       <dl class="card grid gap-4 p-5 sm:grid-cols-2">
-        <div><dt class="text-xs text-slate-500">Дата приёмки</dt><dd>{{ receipt.document.effective_date|date:"d.m.Y" }}</dd></div>
+        <div><dt class="text-xs text-slate-500">Дата приёмки</dt><dd>{{ receipt.document.effective_date|date:"d/m/Y" }}</dd></div>
         <div><dt class="text-xs text-slate-500">Поставщик</dt><dd>{{ receipt.supplier.name }}</dd></div>
         <div><dt class="text-xs text-slate-500">Склад</dt><dd>{{ receipt.warehouse.name }}</dd></div>
         {% if source_shipment %}
-          <div><dt class="text-xs text-slate-500">Отправка</dt><dd>{% if source_shipment.departure_date %}{{ source_shipment.departure_date|date:"d.m.Y" }}{% else %}—{% endif %}{% if source_shipment.departure_station %}, {{ source_shipment.departure_station }}{% endif %}</dd></div>
+          <div><dt class="text-xs text-slate-500">Отправка</dt><dd>{% if source_shipment.departure_date %}{{ source_shipment.departure_date|date:"d/m/Y" }}{% else %}—{% endif %}{% if source_shipment.departure_station %}, {{ source_shipment.departure_station }}{% endif %}</dd></div>
         {% endif %}
         {% if receipt.document.note %}<div class="sm:col-span-2"><dt class="text-xs text-slate-500">Комментарий</dt><dd>{{ receipt.document.note }}</dd></div>{% endif %}
       </dl>

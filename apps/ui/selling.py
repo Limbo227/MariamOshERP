@@ -1,6 +1,5 @@
 """Продажа: the cashier sells, ships and takes money in one screen. Debt is shown, never blocked."""
 
-from datetime import date
 from decimal import Decimal
 
 from django.contrib import messages
@@ -24,6 +23,7 @@ from apps.sales.services import (
     sell_and_ship,
     update_sale,
 )
+from apps.ui.fields import parse_day
 from apps.ui.formatting import format_money, format_qty
 from apps.ui.http import erp_page, error_text, pager
 from apps.ui.lines import Catalog, blank_rows, finished_products, read_rows, to_number
@@ -118,9 +118,9 @@ def sale_list(request):
         .order_by("-document__effective_date", "-pk")
     )
     if day:
-        try:
-            sales = sales.filter(document__effective_date=date.fromisoformat(day))
-        except ValueError:
+        if parse_day(day) is not None:
+            sales = sales.filter(document__effective_date=parse_day(day))
+        else:
             day = ""
     if customer_id.isdigit():
         sales = sales.filter(customer_id=customer_id)
@@ -258,10 +258,11 @@ def _sale_page(request, sale=None):
         for key in ("customer", "paid", "account", "method", "driver", "vehicle", "note"):
             form[key] = (request.POST.get(key) or "").strip()
         problems = []
-        try:
-            form["effective_date"] = date.fromisoformat(request.POST.get("effective_date") or "")
-        except ValueError:
-            problems.append("Укажите дату.")
+        typed = parse_day(request.POST.get("effective_date"))
+        if typed is None:
+            problems.append("Укажите дату в виде ДД/ММ/ГГГГ.")
+        else:
+            form["effective_date"] = typed
         customer = customers.filter(pk=form["customer"]).first() if form["customer"].isdigit() else None
         if customer is None:
             problems.append("Выберите покупателя.")

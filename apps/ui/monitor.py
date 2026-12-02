@@ -6,7 +6,6 @@ not combined.
 """
 
 import csv
-from datetime import date
 from decimal import Decimal
 
 from django.db.models import Q
@@ -17,6 +16,7 @@ from apps.core.quantities import line_amount
 from apps.inventory.models import Product, ProductCategory
 from apps.procurement.models import PurchaseContract, PurchaseOrder, RailwayStation, Shipment
 from apps.procurement.reports import shipment_purchase_amount, specification_progress
+from apps.ui.fields import parse_day
 from apps.ui.figures import fill_percent, order_figures
 from apps.ui.http import erp_page, pager, remember_list
 
@@ -24,12 +24,7 @@ TONNE = Decimal("1000")
 
 
 def _parse_date(value):
-    if not value:
-        return None
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        return None
+    return parse_day(value)
 
 
 def _specification_orders(request):

@@ -16,7 +16,7 @@
 
   <article class="mx-auto max-w-3xl border border-line bg-white p-8 text-[13px] text-black shadow-sm print:max-w-none print:border-0 print:p-0 print:shadow-none">
     <h2 class="text-center text-lg font-bold">РАСХОДНАЯ НАКЛАДНАЯ № {{ sale.document.number }}</h2>
-    <p class="mb-5 text-center text-slate-600">от {{ sale.document.effective_date|date:"j E Y" }} г.</p>
+    <p class="mb-5 text-center text-slate-600">от {{ sale.document.effective_date|date:"d/m/Y" }}</p>
     <dl class="grid grid-cols-[140px_1fr] gap-x-3 gap-y-1">
       <dt>Поставщик:</dt><dd class="font-semibold">{{ organization.legal_name|default:"Мариам-Ош" }}</dd>
       <dt>Покупатель:</dt><dd class="font-semibold">{{ sale.customer.name }}</dd>

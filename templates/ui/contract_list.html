@@ -17,7 +17,7 @@
           <tr class="border-t border-slate-100" data-href="{{ open_url }}">
             <td class="px-3 py-2"><a class="underline" href="{{ open_url }}">{{ contract.number }}</a></td>
             <td class="px-3 py-2">{{ contract.supplier.name }}</td>
-            <td class="px-3 py-2">{{ contract.contract_date|date:"d.m.Y" }}</td>
+            <td class="px-3 py-2">{{ contract.contract_date|date:"d/m/Y" }}</td>
             <td class="px-3 py-2 text-right">{{ contract.spec_count }}</td>
             <td class="px-3 py-2">{% if contract.active %}Действует{% else %}Закрыт{% endif %}</td>
             <td class="px-3 py-2 text-right">{% url 'contract_delete' contract.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить договор? Если у него уже есть спецификации, удалить не получится." %}</td>

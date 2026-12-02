@@ -97,4 +97,29 @@
   .doc-bar {
     @apply mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-2 print:hidden;
   }
+  /* Date box: typed as ДД/ММ/ГГГГ, the button opens the browser calendar (static/js/dates.js). */
+  .date-box {
+    position: relative;
+    display: inline-block;
+  }
+  .date-box.date-box-wide {
+    display: block;
+  }
+  .date-box input[data-date] {
+    padding-right: 2.25rem;
+  }
+  .date-box-button {
+    @apply absolute right-1.5 bottom-1 inline-flex h-8 w-8 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-ink disabled:opacity-40 print:hidden;
+  }
+  .date-box-picker {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
 }

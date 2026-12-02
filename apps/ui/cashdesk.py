@@ -1,6 +1,6 @@
 """Касса и банк: кассовая книга, подотчёт, долги покупателей, выписки банка."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 from django import forms
@@ -34,16 +34,13 @@ from apps.finance.statements import (
 )
 from apps.procurement.models import Shipment
 from apps.sales.models import Sale
-from apps.ui.fields import StyledForm, date_field, money_field
+from apps.ui.fields import StyledForm, date_field, money_field, parse_day
 from apps.ui.formatting import format_money
 from apps.ui.http import erp_page, error_text, pager
 
 
 def _day(value, fallback):
-    try:
-        return date.fromisoformat(value) if value else fallback
-    except ValueError:
-        return fallback
+    return parse_day(value, fallback)
 
 
 def _accounts():
@@ -170,7 +167,7 @@ class ReportForm(StyledForm):
         super().__init__(*args, **kwargs)
         self.fields["advance"].queryset = _open_advances_qs()
         self.fields["advance"].label_from_instance = lambda item: (
-            f"{item.party.name} — {item.document.number} от {item.effective_date:%d.%m.%Y}, "
+            f"{item.party.name} — {item.document.number} от {item.effective_date:%d/%m/%Y}, "
             f"осталось {format_money(item_remaining(item))} {item.currency}"
         )
         self.fields["article"].queryset = ExpenseCategory.objects.filter(active=True).order_by("name")
@@ -487,9 +484,9 @@ def bank_line_post(request, pk):
     try:
         post_line(line, request.POST.get("choice") or "", actor=request.user)
     except ValidationError as exc:
-        messages.error(request, f"Строка {line.date:%d.%m.%Y} на {format_money(line.amount)}: {error_text(exc)}")
+        messages.error(request, f"Строка {line.date:%d/%m/%Y} на {format_money(line.amount)}: {error_text(exc)}")
     else:
-        messages.success(request, f"Строка {line.date:%d.%m.%Y} на {format_money(line.amount)} проведена.")
+        messages.success(request, f"Строка {line.date:%d/%m/%Y} на {format_money(line.amount)} проведена.")
     return redirect(_back(line))
 
 
@@ -530,7 +527,7 @@ def bank_post_suggested(request):
         except ValidationError as exc:
             failed += 1
             if len(problems) < 3:
-                problems.append(f"{line.date:%d.%m} {format_money(line.amount)}: {error_text(exc)}")
+                problems.append(f"{line.date:%d/%m/%Y} {format_money(line.amount)}: {error_text(exc)}")
         else:
             posted += 1
     text = f"Проведено распознанных строк: {posted}."

@@ -7,7 +7,7 @@
   <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
     <form method="get" class="flex flex-wrap items-end gap-2">
       <label class="text-sm">День
-        <input type="date" name="day" value="{{ day }}" class="field-input w-44">
+        <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="day" value="{{ day|dmy }}" class="field-input w-44">
       </label>
       <label class="text-sm">Покупатель
         <select name="customer" class="field-input w-64">
@@ -32,7 +32,7 @@
         {% for row in rows %}
           {% url 'sale_detail' row.sale.pk as open_url %}
           <tr class="{% if row.cancelled %}text-slate-400 line-through{% endif %}" data-href="{{ open_url }}">
-            <td class="whitespace-nowrap">{{ row.sale.document.effective_date|date:"d.m.Y" }}</td>
+            <td class="whitespace-nowrap">{{ row.sale.document.effective_date|date:"d/m/Y" }}</td>
             <td class="whitespace-nowrap"><a class="font-medium text-accent-ink underline" href="{% url 'sale_detail' row.sale.pk %}">{{ row.sale.document.number }}</a></td>
             <td>{{ row.sale.customer.name }}</td>
             <td class="max-w-md text-slate-600">{{ row.products|truncatechars:90 }}</td>

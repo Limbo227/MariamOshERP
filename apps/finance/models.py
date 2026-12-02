@@ -461,4 +461,4 @@ class BankLine(models.Model):
         verbose_name_plural = "Строки выписки"
 
     def __str__(self):
-        return f"{self.date:%d.%m.%Y} {self.get_direction_display()} {self.amount}"
+        return f"{self.date:%d/%m/%Y} {self.get_direction_display()} {self.amount}"

@@ -31,8 +31,8 @@
             <td><a class="font-medium text-accent-ink underline" href="{{ open_url }}">{{ row.party.name }}</a></td>
             <td class="text-right font-semibold tabular-nums">{% if row.debt %}{{ row.debt|money }}{% else %}—{% endif %}</td>
             <td class="text-right tabular-nums">{% if row.advance %}{{ row.advance|money }}{% else %}—{% endif %}</td>
-            <td class="whitespace-nowrap">{{ row.last_sale|date:"d.m.Y"|default:"—" }}</td>
-            <td class="whitespace-nowrap">{{ row.last_payment|date:"d.m.Y"|default:"—" }}{% if row.debt and row.days is not None and row.days > 14 %} <span class="badge badge-warn">{{ row.days }} дн.</span>{% endif %}</td>
+            <td class="whitespace-nowrap">{{ row.last_sale|date:"d/m/Y"|default:"—" }}</td>
+            <td class="whitespace-nowrap">{{ row.last_payment|date:"d/m/Y"|default:"—" }}{% if row.debt and row.days is not None and row.days > 14 %} <span class="badge badge-warn">{{ row.days }} дн.</span>{% endif %}</td>
             <td class="text-right tabular-nums">{% if row.month %}{{ row.month|money }}{% else %}—{% endif %}</td>
             <td class="text-right">
               {% include "ui/_row_menu.html" with open=open_url items=row.menu %}

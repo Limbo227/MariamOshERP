@@ -27,6 +27,7 @@ from apps.ui.fields import (
     StyledForm,
     StyledModelForm,
     date_field,
+    parse_day,
     price_field,
     qty_field,
 )
@@ -222,8 +223,8 @@ def purchase_list(request):
     q = request.GET.get("q", "").strip()
     supplier = request.GET.get("supplier", "")
     status = request.GET.get("status", "")
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
+    date_from = parse_day(request.GET.get("date_from", ""))
+    date_to = parse_day(request.GET.get("date_to", ""))
     if q:
         qs = qs.filter(
             Q(document__number__icontains=q)
