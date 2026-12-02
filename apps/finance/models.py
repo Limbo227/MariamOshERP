@@ -418,6 +418,33 @@ class Allocation(LedgerRow):
             raise ValidationError("Зачёт не смешивает долг поставщику и долг покупателя.")
 
 
+class BankStatement(models.Model):
+    """One loaded statement file: its period and the bank's own balances, to compare with the books."""
+
+    account = models.ForeignKey(MoneyAccount, on_delete=models.PROTECT, related_name="statements", verbose_name="Счёт")
+    bank_number = models.CharField("Номер счёта в банке", max_length=40, blank=True)
+    date_from = models.DateField("С")
+    date_to = models.DateField("По")
+    opening = models.DecimalField("Остаток на начало по банку", max_digits=18, decimal_places=2, null=True, blank=True)
+    total_in = models.DecimalField("Поступило по банку", max_digits=18, decimal_places=2, null=True, blank=True)
+    total_out = models.DecimalField("Списано по банку", max_digits=18, decimal_places=2, null=True, blank=True)
+    closing = models.DecimalField("Остаток на конец по банку", max_digits=18, decimal_places=2, null=True, blank=True)
+    source_file = models.CharField("Файл", max_length=200, blank=True)
+    loaded_at = models.DateTimeField("Загружена", auto_now=True)
+
+    class Meta:
+        db_table = "bank_statement"
+        ordering = ["-date_from", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["account", "date_from", "date_to"], name="bank_statement_period_once"),
+        ]
+        verbose_name = "Выписка банка"
+        verbose_name_plural = "Выписки банка"
+
+    def __str__(self):
+        return f"{self.account.name} {self.date_from:%d/%m/%Y} — {self.date_to:%d/%m/%Y}"
+
+
 class BankLine(models.Model):
     """One line of a bank statement loaded from the bank's 1C exchange file.
 
@@ -436,6 +463,9 @@ class BankLine(models.Model):
         SKIPPED = "SKIPPED", "Пропущена"
 
     account = models.ForeignKey(MoneyAccount, on_delete=models.PROTECT, related_name="bank_lines", verbose_name="Счёт")
+    statement = models.ForeignKey(
+        BankStatement, null=True, blank=True, on_delete=models.PROTECT, related_name="lines", verbose_name="Выписка"
+    )
     date = models.DateField("Дата")
     number = models.CharField("Номер документа", max_length=40, blank=True)
     direction = models.CharField("Направление", max_length=3, choices=Direction.choices)

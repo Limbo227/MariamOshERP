@@ -5,12 +5,14 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from apps.core.models import Organization, Party, User
 from apps.core.services import record_opening
 from apps.finance.models import (
     BankLine,
+    BankStatement,
     CashOperation,
     ExpenseCategory,
     MoneyAccount,
@@ -18,7 +20,14 @@ from apps.finance.models import (
     PaymentMethod,
 )
 from apps.finance.queries import money_balance, party_amount
-from apps.finance.statements import load_statement, parse, post_line, suggest
+from apps.finance.statements import (
+    delete_statement,
+    load_statement,
+    parse,
+    post_line,
+    reconcile,
+    suggest,
+)
 from apps.ui.access import ensure_boss_group
 
 pytestmark = pytest.mark.django_db
@@ -127,19 +136,32 @@ def test_accountable_money_is_issued_reported_and_returned(desk):
     assert client.get(reverse("accountable_list")).context["rows"] == []
 
 
-def _statement(*documents):
+def _statement(*documents, own=OWN, balances=None):
     head = [
         "1CClientBankExchange",
         "ВерсияФормата=1.02",
         "Кодировка=Windows",
         "ДатаНачала=27.11.2026",
         "ДатаКонца=28.11.2026",
-        f"РасчСчет={OWN}",
+        f"РасчСчет={own}",
     ]
+    if balances is not None:
+        opening, came, went, closing = balances
+        head += [
+            "СекцияРасчСчет",
+            "ДатаНачала=27.11.2026",
+            "ДатаКонца=28.11.2026",
+            f"РасчСчет={own}",
+            f"НачальныйОстаток={opening}",
+            f"ВсегоПоступило={came}",
+            f"ВсегоСписано={went}",
+            f"КонечныйОстаток={closing}",
+            "КонецРасчСчет",
+        ]
     parts = []
     for number, direction, amount, other, purpose in documents:
         payer, payee = (other, "ОсОО Мариам-Ош") if direction == "IN" else ("ОсОО Мариам-Ош", other)
-        payer_account, payee_account = ("1240000000000001", OWN) if direction == "IN" else (OWN, "1240000000000002")
+        payer_account, payee_account = ("1240000000000001", own) if direction == "IN" else (own, "1240000000000002")
         parts += [
             "СекцияДокумент=Платежное поручение",
             f"Номер={number}",
@@ -155,12 +177,17 @@ def _statement(*documents):
     return "\r\n".join(head + parts + ["КонецФайла"]).encode("cp1251")
 
 
-STATEMENT = _statement(
+LINES = (
     ("101", "IN", "300000.00", "ОсОО Нан-Ордо", "Оплата за муку по накладной"),
     ("102", "OUT", "214600.00", "ОАО Северэлектро", "За электроэнергию за октябрь 2026"),
     ("103", "IN", "35000.00", "Перевод от физ. лица", "Перевод по номеру телефона"),
     ("104", "OUT", "1250.00", "Мбанк", "Комиссия за обслуживание счёта"),
 )
+STATEMENT = _statement(*LINES, balances=("0.00", "335000.00", "215850.00", "119150.00"))
+
+
+def _counts(result):
+    return result["added"], result["known"], result["matched"]
 
 
 def test_statement_file_is_read_with_direction_and_counterparty(desk):
@@ -176,8 +203,10 @@ def test_statement_file_is_read_with_direction_and_counterparty(desk):
 
 
 def test_statement_lines_are_loaded_once_and_recognised(desk):
-    assert load_statement(account=desk.bank, raw=STATEMENT, filename="mbank.txt") == (4, 0, 0)
-    assert load_statement(account=desk.bank, raw=STATEMENT, filename="mbank.txt") == (0, 4, 0)
+    first = load_statement(account=desk.bank, raw=STATEMENT, filename="mbank.txt")
+    assert _counts(first) == (4, 0, 0) and first["warnings"] == []
+    assert _counts(load_statement(account=desk.bank, raw=STATEMENT, filename="mbank.txt")) == (0, 4, 0)
+    assert BankStatement.objects.count() == 1
     lines = {line.number: line for line in BankLine.objects.all()}
     assert suggest(lines["101"])[0] == f"customer:{desk.customer.pk}"
     assert suggest(lines["102"])[0] == f"article:{desk.electricity.pk}"
@@ -204,7 +233,7 @@ def test_a_payment_already_in_the_books_is_matched_not_doubled(desk):
         reverse("customer_receipt_create"),
         {"party": desk.customer.pk, "account": desk.bank.pk, "payment_method": "TRANSFER", "amount": "300000", "effective_date": "2026-11-28"},
     )
-    assert load_statement(account=desk.bank, raw=STATEMENT) == (4, 0, 1)
+    assert _counts(load_statement(account=desk.bank, raw=STATEMENT)) == (4, 0, 1)
     line = BankLine.objects.get(number="101")
     assert line.status == BankLine.Status.MATCHED and line.money is not None
 
@@ -217,11 +246,14 @@ def test_statement_screen_uploads_posts_recognised_and_skips(desk):
         reverse("bank_statements"),
         {"account": desk.bank.pk, "file": SimpleUploadedFile("mbank-kgs.txt", STATEMENT, content_type="text/plain")},
     )
-    assert response.status_code == 302
-    page = client.get(reverse("bank_statements"), {"account": desk.bank.pk})
+    statement = BankStatement.objects.get()
+    # After loading, the page opens on the statement just loaded, not on older lines.
+    assert response.status_code == 302 and f"statement={statement.pk}" in response["Location"]
+    page = client.get(response["Location"])
     assert page.status_code == 200
-    assert "Северэлектро" in page.content.decode()
-    client.post(reverse("bank_post_suggested"), {"account": desk.bank.pk})
+    body = page.content.decode()
+    assert "Северэлектро" in body and "27/11/2026 — 28/11/2026" in body
+    client.post(reverse("bank_post_suggested"), {"statement": statement.pk})
     assert BankLine.objects.filter(status=BankLine.Status.POSTED).count() == 3
     unknown = BankLine.objects.get(number="103")
     client.post(reverse("bank_line_skip", args=[unknown.pk]))
@@ -235,6 +267,85 @@ def test_statement_screen_uploads_posts_recognised_and_skips(desk):
 def test_finance_pages_open(desk):
     for name in ("cash_book", "accountable_list", "accountable_issue", "accountable_report", "accountable_return", "bank_statements", "customer_debts", "expense_create", "customer_receipt_create"):
         assert desk.client.get(reverse(name)).status_code == 200, name
+
+
+def test_statement_keeps_the_bank_balances_and_shows_the_gap(desk):
+    result = load_statement(account=desk.bank, raw=STATEMENT, filename="mbank.txt")
+    statement = result["statement"]
+    assert (statement.opening, statement.total_in, statement.total_out, statement.closing) == (
+        Decimal("0.00"),
+        Decimal("335000.00"),
+        Decimal("215850.00"),
+        Decimal("119150.00"),
+    )
+    lines = {line.number: line for line in BankLine.objects.all()}
+    post_line(lines["101"], f"customer:{desk.customer.pk}")
+    post_line(lines["102"], f"article:{desk.electricity.pk}")
+    post_line(lines["104"], suggest(lines["104"])[0])
+    check = reconcile(statement)
+    # Only the unknown 35 000 is not in the books yet: posting it would close the gap.
+    assert check["gap"] == Decimal("35000.00")
+    assert check["new_count"] == 1 and check["gap_after_new"] == Decimal("0.00")
+    post_line(lines["103"], f"customer:{desk.customer.pk}")
+    assert reconcile(statement)["agrees"]
+
+
+def test_a_ruble_statement_is_refused_for_a_som_account(desk):
+    rubles = _statement(("201", "IN", "988511.42", "МБанк", "Конвертация KGS на RUB по курсу 1.1470000000 согласно договора"))
+    with pytest.raises(ValidationError, match="RUB"):
+        load_statement(account=desk.bank, raw=rubles, filename="1031520000048321 (2) (1).txt")
+    plain = _statement(("202", "OUT", "100.00", "МБанк", "Комиссия"))
+    with pytest.raises(ValidationError, match="RUB"):
+        load_statement(account=desk.bank, raw=plain, filename="выписка руб.txt")
+    assert not BankLine.objects.exists() and not BankStatement.objects.exists()
+
+
+def test_a_statement_of_another_bank_account_is_refused(desk):
+    load_statement(account=desk.bank, raw=STATEMENT)
+    other = _statement(("301", "OUT", "100.00", "МБанк", "Комиссия"), own="1031520000029729")
+    with pytest.raises(ValidationError, match="1031520000029729"):
+        load_statement(account=desk.bank, raw=other)
+
+
+def test_qr_money_of_a_day_is_matched_with_the_qr_payments_in_sales(desk):
+    for amount in ("5000", "3000"):
+        desk.client.post(
+            reverse("customer_receipt_create"),
+            {"party": desk.customer.pk, "account": desk.bank.pk, "payment_method": "QR", "amount": amount, "effective_date": "28/11/2026"},
+        )
+    qr = _statement(("401", "IN", "8000.00", "МБанк", "Возмещение QR платежей2026-11-28 00:00:00"))
+    assert load_statement(account=desk.bank, raw=qr)["matched"] == 1
+    line = BankLine.objects.get(number="401")
+    assert line.status == BankLine.Status.MATCHED and line.money is None
+    # A day that does not add up stays for the accountant, with both sums shown.
+    short = _statement(("402", "IN", "9000.00", "МБанк", "Возмещение QR платежей2026-11-27 00:00:00"))
+    load_statement(account=desk.bank, raw=short)
+    other = BankLine.objects.get(number="402")
+    assert other.status == BankLine.Status.NEW
+    assert suggest(other)[0] == "" and "QR за 27/11/2026" in suggest(other)[1]
+
+
+def test_a_wrong_statement_is_deleted_unless_documents_came_from_it(desk):
+    statement = load_statement(account=desk.bank, raw=STATEMENT)["statement"]
+    line = BankLine.objects.get(number="101")
+    post_line(line, f"customer:{desk.customer.pk}")
+    with pytest.raises(ValidationError, match="MON-"):
+        delete_statement(statement)
+    from apps.core.posting import delete_document
+
+    delete_document(MoneyDocument.objects.get(operation__code="receive-customer").document)
+    delete_statement(statement)
+    assert not BankLine.objects.exists() and not BankStatement.objects.exists()
+
+
+def test_loading_an_old_statement_again_adds_its_balances(desk):
+    old = BankStatement.objects.create(account=desk.bank, date_from=DAY, date_to=DAY, source_file="mbank.txt")
+    BankLine.objects.create(
+        account=desk.bank, statement=old, date=DAY, number="101", direction="IN", amount=Decimal("300000.00"), source_file="mbank.txt"
+    )
+    result = load_statement(account=desk.bank, raw=STATEMENT, filename="mbank.txt")
+    assert result["statement"].pk == old.pk and result["statement"].closing == Decimal("119150.00")
+    assert _counts(result) == (3, 1, 0) and BankStatement.objects.count() == 1
 
 
 def test_dates_are_typed_and_shown_as_day_month_year(desk):

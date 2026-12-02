@@ -103,6 +103,7 @@ urlpatterns = [
     path("finance/accountable/return/", cashdesk.accountable_return, name="accountable_return"),
     path("finance/bank-statements/", cashdesk.bank_statements, name="bank_statements"),
     path("finance/bank-statements/post-suggested/", cashdesk.bank_post_suggested, name="bank_post_suggested"),
+    path("finance/bank-statements/<int:pk>/delete/", cashdesk.bank_statement_delete, name="bank_statement_delete"),
     path("finance/bank-lines/<int:pk>/post/", cashdesk.bank_line_post, name="bank_line_post"),
     path("finance/bank-lines/<int:pk>/skip/", cashdesk.bank_line_skip, name="bank_line_skip"),
     path("finance/bank-lines/<int:pk>/reopen/", cashdesk.bank_line_reopen, name="bank_line_reopen"),

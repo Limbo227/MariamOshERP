@@ -15,6 +15,7 @@ from django.views.decorators.http import require_POST
 from apps.core.models import Currency, Document, Party
 from apps.finance.models import (
     BankLine,
+    BankStatement,
     CashOperation,
     ExpenseCategory,
     MoneyAccount,
@@ -26,10 +27,14 @@ from apps.finance.queries import item_remaining, party_amount
 from apps.finance.services import recognize_accountable, record_money
 from apps.finance.statements import (
     choices_for,
+    delete_statement,
     load_statement,
+    match_lines,
     post_line,
+    reconcile,
     reopen_line,
     skip_line,
+    statement_lines,
     suggest,
 )
 from apps.procurement.models import Shipment
@@ -369,6 +374,8 @@ def customer_debts(request):
     )
 
 
+
+
 # ---------- Выписки банка ----------
 
 
@@ -386,12 +393,12 @@ class StatementUploadForm(StyledForm):
         self.fields["file"].widget.attrs["accept"] = ".txt"
 
 
-def _guess_account(name, accounts):
-    lowered = (name or "").lower()
-    for marks, currency in ((("руб", "rub"), "RUB"), (("тенге", "kzt"), "KZT"), (("долл", "usd"), "USD"), (("сом", "kgs"), "KGS")):
-        if any(mark in lowered for mark in marks):
-            return next((a for a in accounts if a.currency == currency), None)
-    return None
+STATUS_ALL = "ALL"
+
+
+def _statement_url(statement, status=""):
+    url = f"{reverse('bank_statements')}?account={statement.account_id}&statement={statement.pk}"
+    return f"{url}&status={status}" if status else url
 
 
 @erp_page
@@ -402,34 +409,62 @@ def bank_statements(request):
         if upload.is_valid():
             account = upload.cleaned_data["account"]
             source = upload.cleaned_data["file"]
-            guessed = _guess_account(source.name, banks)
-            if guessed is not None and guessed.pk != account.pk and request.POST.get("confirm") != "1":
-                messages.error(
-                    request,
-                    f"Имя файла «{source.name}» похоже на счёт {guessed.name}, а выбран {account.name}. "
-                    "Проверьте счёт и загрузите ещё раз.",
-                )
-                return redirect(f"{reverse('bank_statements')}?account={account.pk}")
             try:
-                added, known, matched = load_statement(account=account, raw=source.read(), filename=source.name)
+                result = load_statement(account=account, raw=source.read(), filename=source.name)
             except ValidationError as exc:
-                messages.error(request, error_text(exc))
+                messages.error(request, f"Выписка «{source.name}» не загружена. {error_text(exc)}")
+                return redirect(f"{reverse('bank_statements')}?account={account.pk}")
+            statement = result["statement"]
+            text = (
+                f"Выписка {statement.date_from:%d/%m/%Y} — {statement.date_to:%d/%m/%Y} загружена: "
+                f"новых строк {result['added']}, загружено раньше {result['known']}, "
+                f"найдено в учёте {result['matched']}."
+            )
+            if result["warnings"]:
+                messages.warning(request, text + " Проверьте файл: " + "; ".join(result["warnings"]) + ".")
             else:
-                messages.success(
-                    request,
-                    f"Выписка загружена: новых строк {added}, из них уже в учёте {matched}. "
-                    f"Строк, загруженных раньше: {known}.",
-                )
-            return redirect(f"{reverse('bank_statements')}?account={account.pk}")
+                messages.success(request, text)
+            return redirect(_statement_url(statement))
     chosen = request.GET.get("account", "")
     account = next((a for a in banks if str(a.pk) == chosen), banks[0] if banks else None)
-    status = request.GET.get("status") or BankLine.Status.NEW
+    statements = list(BankStatement.objects.filter(account=account).order_by("-date_from", "-pk")) if account else []
+    wanted = request.GET.get("statement", "")
+    statement = next((s for s in statements if str(s.pk) == wanted), None)
+    if statement is None and statements:
+        statement = max(statements, key=lambda s: (s.loaded_at, s.pk))
+    summary = []
+    for item in statements:
+        check = reconcile(item)
+        summary.append(
+            {
+                "statement": item,
+                "check": check,
+                "menu": [
+                    {"label": "Открыть", "url": _statement_url(item)},
+                    {
+                        "label": "Удалить выписку",
+                        "url": reverse("bank_statement_delete", args=[item.pk]),
+                        "post": True,
+                        "danger": True,
+                        "confirm": "Удалить загруженную выписку и её строки? Документы учёта не меняются. "
+                        "Если из неё уже проведены документы, сначала удалите их.",
+                    },
+                ],
+            }
+        )
+    check = next((row["check"] for row in summary if row["statement"] == statement), None)
     lines = BankLine.objects.none()
     counts = {}
-    if account is not None:
-        base = BankLine.objects.filter(account=account)
+    if statement is not None:
+        base = statement_lines(statement)
         counts = {value: base.filter(status=value).count() for value in BankLine.Status.values}
-        lines = base.filter(status=status).select_related("account", "money__document").order_by("date", "pk")
+        counts[STATUS_ALL] = sum(counts.values())
+    status = request.GET.get("status") or (BankLine.Status.NEW if counts.get(BankLine.Status.NEW) else STATUS_ALL)
+    if statement is not None:
+        lines = statement_lines(statement)
+        if status != STATUS_ALL:
+            lines = lines.filter(status=status)
+        lines = lines.select_related("account", "money__document").order_by("date", "pk")
     page, query = pager(request, lines, per_page=50)
     customers = list(Party.objects.filter(is_customer=True, active=True).order_by("name"))
     suppliers = list(Party.objects.filter(is_supplier=True, active=True).order_by("name"))
@@ -437,23 +472,20 @@ def bank_statements(request):
     all_accounts = _accounts()
     rows = []
     for line in page:
-        chosen_value, reason = suggest(line) if line.status == BankLine.Status.NEW else ("", "")
+        new = line.status == BankLine.Status.NEW
+        chosen_value, reason = suggest(line) if new else ("", "")
         rows.append(
             {
                 "line": line,
                 "suggested": chosen_value,
                 "reason": reason,
-                "groups": choices_for(
-                    line, customers=customers, suppliers=suppliers, articles=articles, accounts=all_accounts
-                )
-                if line.status == BankLine.Status.NEW
+                "groups": choices_for(line, customers=customers, suppliers=suppliers, articles=articles, accounts=all_accounts)
+                if new
                 else [],
             }
         )
-    totals = {}
-    if account is not None:
-        sums = BankLine.objects.filter(account=account).values("direction").annotate(total=Sum("amount"))
-        totals = {row["direction"]: row["total"] for row in sums}
+    tabs = [{"value": STATUS_ALL, "label": "Все", "count": counts.get(STATUS_ALL, 0)}]
+    tabs += [{"value": value, "label": label, "count": counts.get(value, 0)} for value, label in BankLine.Status.choices]
     return render(
         request,
         "ui/bank_statements.html",
@@ -461,26 +493,28 @@ def bank_statements(request):
             "upload": upload,
             "banks": banks,
             "account": account,
+            "summary": summary,
+            "statement": statement,
+            "check": check,
             "status": status,
-            "status_tabs": [
-                {"value": value, "label": label, "count": counts.get(value, 0)} for value, label in BankLine.Status.choices
-            ],
+            "status_tabs": tabs,
             "rows": rows,
             "page": page,
             "query": query,
-            "totals": totals,
         },
     )
 
 
 def _back(line):
-    return f"{reverse('bank_statements')}?account={line.account_id}&status={BankLine.Status.NEW}"
+    if line.statement_id:
+        return _statement_url(line.statement, BankLine.Status.NEW)
+    return f"{reverse('bank_statements')}?account={line.account_id}"
 
 
 @erp_page
 @require_POST
 def bank_line_post(request, pk):
-    line = get_object_or_404(BankLine, pk=pk)
+    line = get_object_or_404(BankLine.objects.select_related("statement"), pk=pk)
     try:
         post_line(line, request.POST.get("choice") or "", actor=request.user)
     except ValidationError as exc:
@@ -493,7 +527,7 @@ def bank_line_post(request, pk):
 @erp_page
 @require_POST
 def bank_line_skip(request, pk):
-    line = get_object_or_404(BankLine, pk=pk)
+    line = get_object_or_404(BankLine.objects.select_related("statement"), pk=pk)
     try:
         skip_line(line, actor=request.user)
     except ValidationError as exc:
@@ -504,7 +538,7 @@ def bank_line_skip(request, pk):
 @erp_page
 @require_POST
 def bank_line_reopen(request, pk):
-    line = get_object_or_404(BankLine, pk=pk)
+    line = get_object_or_404(BankLine.objects.select_related("statement"), pk=pk)
     try:
         reopen_line(line)
     except ValidationError as exc:
@@ -515,10 +549,15 @@ def bank_line_reopen(request, pk):
 @erp_page
 @require_POST
 def bank_post_suggested(request):
-    account = get_object_or_404(MoneyAccount, pk=request.POST.get("account") or 0)
+    statement = get_object_or_404(BankStatement.objects.select_related("account"), pk=request.POST.get("statement") or 0)
+    lines = list(statement_lines(statement).filter(status=BankLine.Status.NEW).order_by("date", "pk"))
+    found = match_lines(lines)
     posted = failed = 0
     problems = []
-    for line in BankLine.objects.filter(account=account, status=BankLine.Status.NEW).order_by("date", "pk"):
+    for line in lines:
+        line.refresh_from_db()
+        if line.status != BankLine.Status.NEW:
+            continue
         choice, _reason = suggest(line)
         if not choice:
             continue
@@ -530,11 +569,24 @@ def bank_post_suggested(request):
                 problems.append(f"{line.date:%d/%m/%Y} {format_money(line.amount)}: {error_text(exc)}")
         else:
             posted += 1
-    text = f"Проведено распознанных строк: {posted}."
+    text = f"Найдено в учёте: {found}. Проведено распознанных строк: {posted}."
     if failed:
         text += f" Не прошли: {failed} — " + "; ".join(problems)
     messages.success(request, text) if not failed else messages.warning(request, text)
-    return redirect(f"{reverse('bank_statements')}?account={account.pk}")
+    return redirect(_statement_url(statement))
 
 
+@erp_page
+@require_POST
+def bank_statement_delete(request, pk):
+    statement = get_object_or_404(BankStatement.objects.select_related("account"), pk=pk)
+    account_id = statement.account_id
+    label = f"{statement.date_from:%d/%m/%Y} — {statement.date_to:%d/%m/%Y}"
+    try:
+        delete_statement(statement)
+    except ValidationError as exc:
+        messages.error(request, error_text(exc))
+        return redirect(_statement_url(statement))
+    messages.success(request, f"Выписка {label} и её строки удалены. Документы учёта не изменились.")
+    return redirect(f"{reverse('bank_statements')}?account={account_id}")
 

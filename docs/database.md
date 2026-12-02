@@ -44,14 +44,15 @@ erDiagram
     open_item }o--o| purchase_order : about
     allocation }o--|| open_item : debt
     allocation }o--|| open_item : credit
-    money_account ||--o{ bank_line : statement
+    money_account ||--o{ bank_statement : statements
+    bank_statement ||--o{ bank_line : lines
     bank_line }o--o| money_document : posted_as
     money_document }o--o| expense_category : article
     shipment ||--o| quality_shipment_passport : passport
     shipment ||--o{ quality_wagon_analysis : "analysis by wagon number"
 ```
 
-`bank_line` — строка загруженной выписки банка (формат 1С). Одна строка хранится один раз: счёт, дата, номер, направление и сумма уникальны. Состояние: новая, проведена, уже в учёте, пропущена. `money_document.payment_method` — наличными, QR или перевод; `money_document.counterparty` — кому или от кого, если это не контрагент из справочника.
+`bank_statement` — загруженная выписка: счёт, номер счёта в банке, период и остатки банка (на начало, поступило, списано, на конец). Один период счёта хранится один раз. У выписок, загруженных до этой таблицы, остатки пустые, пока файл не загрузят снова. `bank_line` — строка выписки (формат 1С). Одна строка хранится один раз: счёт, дата, номер, направление и сумма уникальны. Состояние: новая, проведена, уже в учёте, пропущена. Строка QR, сошедшаяся с QR-оплатами дня, отмечена «уже в учёте» без документа. `money_document.payment_method` — наличными, QR или перевод; `money_document.counterparty` — кому или от кого, если это не контрагент из справочника.
 
 `quality_*` — лаборатория: паспорт поставки, анализ вагона (по номеру вагона, а не по строке `shipment_wagon`, чтобы переписанный список вагонов не терял анализы), пробы муки `quality_flour_check`. Эти таблицы не влияют на склад, деньги и долг.
 
