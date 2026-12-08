@@ -53,7 +53,7 @@
     <label class="text-sm">С<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
     <label class="text-sm">По<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
     <button class="btn-ghost">Показать</button>
-    <a class="btn-primary" href="{% url 'wheat_export' %}?{{ request.GET.urlencode }}">Excel</a>
+    <a class="btn-primary" href="{% url 'wheat_export' %}?{{ request.GET.urlencode }}" download>Excel</a>
   </form>
   {% if totals %}
     <div class="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">

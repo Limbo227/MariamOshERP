@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load static ui_format %}
+{% comment %}
+  The working window, like 1C «Такси»: sidebar, a bar of tabs, one frame of the site per tab.
+  A hidden tab keeps its page as it was: typed values, filters, scroll. static/js/workspace.js runs it.
+  Messages are not shown here: they belong to the page in the tab.
+{% endcomment %}
+{% block body %}
+  <div id="ws" class="ws" data-user="{{ user.pk }}" data-home="{% url 'dashboard' %}" data-login="{% url 'login' %}?next={% url 'workspace' %}" data-limit="{{ tab_limit }}">
+    <input id="nav-toggle" type="checkbox" class="peer sr-only">
+    <aside class="ws-aside peer-checked:flex">
+      {% include "ui/_sidebar.html" with workspace=True %}
+    </aside>
+    <div class="ws-main">
+      <div class="ws-bar">
+        <label for="nav-toggle" class="ws-menu-button md:hidden">{% icon "menu" "h-4 w-4" %}<span class="sr-only">Меню</span></label>
+        <button type="button" class="ws-arrow" data-ws-scroll="-1" aria-label="Вкладки левее" hidden>‹</button>
+        <div id="ws-strip" class="ws-strip" role="tablist" aria-label="Открытые вкладки"></div>
+        <button type="button" class="ws-arrow" data-ws-scroll="1" aria-label="Вкладки правее" hidden>›</button>
+        <span id="ws-count" class="ws-count" title="Открыто вкладок из {{ tab_limit }}"></span>
+      </div>
+      <div id="ws-frames" class="ws-frames"></div>
+    </div>
+  </div>
+  <div id="ws-menu" class="ws-menu" role="menu" hidden></div>
+  <div id="ws-toast" class="ws-toast" role="status" aria-live="polite" hidden></div>
+  <dialog id="ws-dialog" class="ws-dialog" aria-labelledby="ws-dialog-title">
+    <form method="dialog">
+      <h2 id="ws-dialog-title" class="text-base font-semibold text-ink"></h2>
+      <p id="ws-dialog-text" class="mt-2 text-sm text-slate-600"></p>
+      <div class="mt-5 flex justify-end gap-2">
+        <button value="stay" class="btn-ghost" autofocus>Остаться</button>
+        <button value="close" class="btn-danger" id="ws-dialog-ok">Закрыть без сохранения</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="{% static 'js/workspace.js' %}"></script>
+{% endblock %}

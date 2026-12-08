@@ -1,14 +1,17 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru"{% if request.embedded %} class="embedded"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Мариам-Ош ERP{% endblock %}</title>
+  {# Inside a workplace tab the page hides its own menu before it is drawn, even if the server did not know. #}
+  <script>if (window.top !== window) document.documentElement.classList.add("embedded");</script>
+  {% block head %}{% endblock %}
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
 </head>
-<body class="min-h-screen bg-slate-100 text-slate-900 antialiased">
+<body class="min-h-screen bg-slate-100 text-slate-900 antialiased"{% block body_attrs %}{% endblock %}>
   {% block body %}
     <main class="mx-auto max-w-lg px-4 py-10">
       {% if messages %}

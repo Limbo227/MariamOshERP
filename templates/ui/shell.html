@@ -1,53 +1,24 @@
 {% extends "base.html" %}
 {% load static ui_format %}
+{% block body_attrs %} data-section="{% section_of request %}"{% endblock %}
 {% block body %}
   <div class="min-h-screen bg-canvas text-ink md:flex">
-    <input id="nav-toggle" type="checkbox" class="peer sr-only">
-    <aside class="hidden w-full shrink-0 flex-col border-r border-line bg-white print:!hidden peer-checked:flex md:sticky md:top-0 md:flex md:h-screen md:w-60 md:overflow-y-auto">
-      <a href="{% url 'dashboard' %}" class="flex items-center gap-3 border-b border-line px-4 py-3.5 no-underline">
-        <span class="grid h-9 w-9 place-items-center rounded-lg bg-accent text-sm font-bold text-white">М</span>
-        <span>
-          <span class="block text-sm font-bold text-ink">Мариам-Ош</span>
-          <span class="block text-xs text-slate-500">Учёт мельницы</span>
-        </span>
-      </a>
-      <nav class="flex flex-1 flex-col gap-0.5 px-2 py-3" aria-label="Разделы">
-        {% sidebar request as sections %}
-        {% for section in sections %}
-          <a href="{{ section.url }}" class="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm no-underline {% if section.active %}bg-accent-soft font-semibold text-accent-ink{% else %}text-slate-600 hover:bg-slate-50 hover:text-ink{% endif %}"{% if section.active %} aria-current="true"{% endif %}>{% icon section.icon %}<span>{{ section.label }}</span></a>
-          {% if section.active and section.items|length > 1 or section.active and section.create %}
-            <div class="mb-2 ml-8 mt-0.5 flex flex-col gap-0.5">
-              {% for link in section.items %}
-                <a href="{{ link.url }}" class="rounded px-2 py-1 text-[13px] no-underline {% if link.active %}bg-slate-50 font-semibold text-accent-ink{% else %}text-slate-600 hover:bg-slate-50{% endif %}">{{ link.label }}</a>
-              {% endfor %}
-              {% if section.create %}
-                <span class="px-2 pt-1.5 text-xs text-slate-400">Создать</span>
-                {% for link in section.create %}
-                  <a href="{{ link.url }}" class="rounded px-2 py-1 text-[13px] no-underline {% if link.active %}bg-slate-50 font-semibold text-accent-ink{% else %}text-slate-600 hover:bg-slate-50{% endif %}"><span class="font-bold text-accent">+</span> {{ link.label }}</a>
-                {% endfor %}
-              {% endif %}
-            </div>
-          {% endif %}
-        {% endfor %}
-      </nav>
-      <div class="border-t border-line px-4 py-3 text-xs text-slate-500">
-        <span class="block truncate font-medium text-slate-700">{{ user.get_full_name|default:user.get_username }}</span>
-        <form method="post" action="{% url 'logout' %}" class="mt-1">
-          {% csrf_token %}
-          <button class="inline-flex items-center gap-1.5 text-slate-500 hover:text-ink">{% icon "logout" "h-4 w-4" %}Выйти</button>
-        </form>
-      </div>
-    </aside>
+    <input id="nav-toggle" type="checkbox" class="peer sr-only" data-chrome>
+    {% if not request.embedded %}
+      <aside data-chrome class="hidden w-full shrink-0 flex-col border-r border-line bg-white print:!hidden peer-checked:flex md:sticky md:top-0 md:flex md:h-screen md:w-60 md:overflow-y-auto">
+        {% include "ui/_sidebar.html" %}
+      </aside>
+    {% endif %}
     <div class="min-w-0 flex-1">
-      <header class="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-white px-4 py-2.5 print:hidden">
+      <header data-embed-header class="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-white px-4 py-2.5 print:hidden">
         <div class="flex min-w-0 items-center gap-3">
-          <label for="nav-toggle" class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 text-sm md:hidden">{% icon "menu" "h-4 w-4" %}Меню</label>
+          <label for="nav-toggle" data-chrome class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 text-sm md:hidden">{% icon "menu" "h-4 w-4" %}Меню</label>
           <div class="min-w-0">
             <p class="truncate text-xs text-slate-500">{% block breadcrumb %}Главная{% endblock %}</p>
-            <h1 class="truncate text-lg font-semibold text-ink">{% block heading %}Обзор{% endblock %}</h1>
+            <h1 class="truncate text-lg font-semibold text-ink" data-tab-title>{% block heading %}Обзор{% endblock %}</h1>
           </div>
         </div>
-        <div class="flex items-center gap-3 text-sm">
+        <div class="flex items-center gap-3 text-sm" data-chrome>
           <span class="hidden text-slate-500 lg:inline">{% now "d/m/Y" %}</span>
           <span class="hidden h-8 w-8 place-items-center rounded-full bg-accent-soft text-xs font-bold text-accent-ink sm:grid" title="{{ user.get_username }}">{{ user.get_username|slice:":2"|upper }}</span>
         </div>
@@ -65,6 +36,7 @@
     </div>
   </div>
   <script src="{% static 'js/dates.js' %}"></script>
+  <script src="{% static 'js/embedded.js' %}"></script>
   <script>
     document.addEventListener("submit", function (event) {
       var form = event.target;
@@ -87,6 +59,8 @@
       form.addEventListener("input", function () { form.dataset.dirty = "1"; });
     });
     window.addEventListener("beforeunload", function (event) {
+      // Closing the whole workplace asks once, from the workplace itself.
+      if (window.ErpEmbedded && window.ErpEmbedded.unloading()) return;
       var dirty = document.querySelector("form[data-dirty='1']:not([data-clean='1'])");
       if (!dirty) return;
       event.preventDefault();
@@ -121,7 +95,11 @@
       // A journal row opens its document, like a double click in 1C, unless a link or button was hit.
       var row = event.target.closest("tr[data-href]");
       if (row && !event.target.closest("a, button, input, select, textarea, summary, details, label")) {
-        window.location.href = row.dataset.href;
+        if (window.ErpEmbedded && (event.ctrlKey || event.metaKey || window.ErpEmbedded.pinned())) {
+          window.ErpEmbedded.open(row.dataset.href, "");
+        } else {
+          window.location.href = row.dataset.href;
+        }
       }
     });
     document.addEventListener("keydown", function (event) {

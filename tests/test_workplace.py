@@ -135,7 +135,7 @@ def test_boss_login_logout_and_live_dashboard(client, boss):
     assert logged_out.status_code == 200
     logged_in = client.post(reverse("login"), {"username": "boss", "password": "Boss-pass-1"})
     assert logged_in.status_code == 302
-    assert logged_in.url == reverse("dashboard")
+    assert logged_in.url == reverse("workspace")
 
     response = client.get(reverse("dashboard"))
     html = response.content.decode()

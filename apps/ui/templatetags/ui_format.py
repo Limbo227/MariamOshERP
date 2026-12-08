@@ -93,7 +93,7 @@ def _url_name(request):
 
 
 SECTIONS = {
-    "dashboard": {"dashboard"},
+    "dashboard": {"dashboard", "workspace"},
     "wheat": {
         "wheat_summary",
         "wheat_export",

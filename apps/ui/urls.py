@@ -17,7 +17,8 @@ from apps.ui import (
 )
 
 urlpatterns = [
-    path("", views.dashboard, name="dashboard"),
+    path("", views.workspace, name="workspace"),
+    path("home/", views.dashboard, name="dashboard"),
     path("company/", catalog.company, name="company"),
     path("products/", catalog.product_list, name="product_list"),
     path("products/new/", catalog.product_create, name="product_create"),

@@ -1,5 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Вход — Мариам-Ош ERP{% endblock %}
+{% block head %}
+  {# The session ran out inside a workplace tab: sign in again in the whole window, then the same tabs open. #}
+  <script>
+    if (window.top !== window) {
+      document.documentElement.style.visibility = "hidden";
+      try { window.top.ErpTabs.leaving = true; } catch (e) {}
+      window.top.location.replace("{% url 'login' %}?next={% url 'workspace' %}");
+    }
+  </script>
+{% endblock %}
 {% block content %}
   <section class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
     <p class="text-xs font-semibold tracking-wide text-slate-500">MARIAM-OSH ERP</p>
