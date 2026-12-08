@@ -54,6 +54,18 @@ def test_a_page_opened_on_its_own_keeps_its_menu(boss):
     assert boss.get(reverse("shipment_list")).content.decode().count("<aside") == 1
 
 
+def test_styles_and_scripts_are_fetched_anew_after_a_change(boss):
+    import os
+    import re
+
+    from django.conf import settings
+
+    html = boss.get("/", **ON_ITS_OWN).content.decode()
+    mtime = int(os.path.getmtime(settings.BASE_DIR / "static" / "css" / "app.css"))
+    assert f"/static/css/app.css?v={mtime}" in html
+    assert re.search(r"/static/js/workspace\.js\?v=\d+", html)
+
+
 def test_only_this_site_may_frame_the_pages(boss):
     response = boss.get(reverse("stock_list"), **IN_TAB)
     assert response["X-Frame-Options"] == "SAMEORIGIN"
