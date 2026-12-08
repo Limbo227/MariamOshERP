@@ -55,11 +55,11 @@ def test_a_new_operation_is_added_and_chosen_in_its_form(boss):
 
 
 def test_an_operation_is_renamed_switched_off_and_deleted(boss):
-    _new(boss, name="Аренда склада", effect="PAY_EXPENSE", category="OPERATING")
+    _new(boss, name="Аренда склада", effect="PAY_EXPENSE")
     operation = CashOperation.objects.get(name="Аренда склада")
     response = boss.post(
         reverse("operation_edit", args=[operation.pk]),
-        {"name": "Аренда склада №2", "effect": "PAY_EXPENSE", "category": "OPERATING", "code": operation.code, "active": "on"},
+        {"name": "Аренда склада №2", "effect": "PAY_EXPENSE", "code": operation.code, "active": "on"},
     )
     assert response.status_code == 302
     operation.refresh_from_db()
@@ -71,11 +71,9 @@ def test_an_operation_is_renamed_switched_off_and_deleted(boss):
     assert not CashOperation.objects.filter(pk=operation.pk).exists()
 
 
-def test_a_transfer_needs_both_ends_and_an_expense_its_group(boss):
+def test_a_transfer_needs_both_ends(boss):
     page = _new(boss, name="Инкассация", effect="TRANSFER")
     assert page.status_code == 200 and "откуда и куда" in page.content.decode()
-    page = _new(boss, name="Аренда", effect="PAY_EXPENSE")
-    assert page.status_code == 200 and "группу" in page.content.decode()
     assert _new(boss, name="Инкассация", effect="TRANSFER", source_kind="CASH", destination_kind="BANK").status_code == 302
 
 
@@ -112,3 +110,14 @@ def test_operation_pages_open(boss):
     receive = CashOperation.objects.get(code="receive-customer")
     page = boss.get(reverse("operation_edit", args=[receive.pk]))
     assert page.status_code == 200 and "можно только переименовать" in page.content.decode()
+
+
+def test_the_standard_operations_and_articles_are_short(boss):
+    from apps.finance.models import ExpenseCategory
+    from apps.finance.reference_data import CASH_OPERATIONS, EXPENSE_CATEGORIES
+
+    assert set(CashOperation.objects.values_list("code", flat=True)) == {row[0] for row in CASH_OPERATIONS}
+    assert set(ExpenseCategory.objects.values_list("code", flat=True)) == {row[0] for row in EXPENSE_CATEGORIES}
+    assert all(CashOperation(code=row[0]).is_system for row in CASH_OPERATIONS)
+    bank_to_bank = CashOperation.objects.get(code="transfer-bank")
+    assert (bank_to_bank.effect, bank_to_bank.source_kind, bank_to_bank.destination_kind) == ("TRANSFER", "BANK", "BANK")

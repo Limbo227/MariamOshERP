@@ -55,7 +55,7 @@ def desk(db, client):
         customer=customer,
         supplier=supplier,
         worker=worker,
-        electricity=ExpenseCategory.objects.get(code="ELECTRICITY"),
+        electricity=ExpenseCategory.objects.get(code="UTILITIES"),
         fuel=ExpenseCategory.objects.get(code="FUEL"),
     )
 

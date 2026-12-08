@@ -430,7 +430,7 @@ def shipment_expense_create(request):
         except ValidationError as exc:
             form.add_error(None, error_text(exc))
         else:
-            messages.success(request, f"Расход поставки {money.document.number} проведён. Долг за пшеницу не изменился.")
+            messages.success(request, f"Расход по поставке {money.document.number} проведён. Долг за пшеницу не изменился.")
             return redirect("money_detail", money.pk)
     return render(request, "ui/shipment_expense_form.html", {"form": form})
 

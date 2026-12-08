@@ -58,33 +58,25 @@ class CashOperation(models.Model):
         CONVERT = "CONVERT", "Обмен валюты"
         ACCOUNTABLE = "ACCOUNTABLE", "Выдача под отчёт"
         ACCOUNTABLE_RETURN = "ACCOUNTABLE_RETURN", "Возврат подотчёта"
-        SHIPMENT_EXPENSE = "SHIPMENT_EXPENSE", "Расход поставки"
-
-    class Category(models.TextChoices):
-        PROCUREMENT = "PROCUREMENT", "Закупка"
-        TRANSPORT = "TRANSPORT", "Перевозка"
-        CUSTOMS = "CUSTOMS", "Таможня"
-        BANKING = "BANKING", "Банк"
-        OPERATING = "OPERATING", "Хозяйственные"
-        TAX = "TAX", "Налоги"
+        SHIPMENT_EXPENSE = "SHIPMENT_EXPENSE", "Расход по поставке"
 
     # Operations the program posts by their code. They can be renamed; nothing else changes.
     SYSTEM = {
         "receive-customer": "поступление от покупателя и оплата в продаже",
         "pay-supplier": "оплата поставщику",
         "expense": "расход по статье и отчёт по подотчёту",
-        "shipment-expense": "расход поставки",
+        "shipment-expense": "расход по поставке",
         "convert": "конвертация",
         "accountable-advance": "выдача под отчёт",
         "accountable-return": "возврат подотчёта",
         "deposit-to-bank": "взнос наличных в банк",
         "withdraw-from-bank": "снятие из банка в кассу",
+        "transfer-bank": "перевод между банковскими счетами",
     }
 
     code = models.SlugField("Код", unique=True)
     name = models.CharField("Название", max_length=120)
     effect = models.CharField("Смысл", max_length=24, choices=Effect.choices)
-    category = models.CharField("Группа расхода", max_length=16, choices=Category.choices, blank=True)
     source_kind = models.CharField("Откуда", max_length=8, blank=True)
     destination_kind = models.CharField("Куда", max_length=8, blank=True)
     active = models.BooleanField("Доступна", default=True)
@@ -116,13 +108,6 @@ class CashOperation(models.Model):
                 condition=Q(effect__in=["TRANSFER", "CONVERT"]) | (Q(source_kind="") & Q(destination_kind="")),
                 name="operation_transfer_kinds",
             ),
-            models.CheckConstraint(
-                condition=(
-                    Q(effect="PAY_EXPENSE", category__in=["PROCUREMENT", "TRANSPORT", "CUSTOMS", "BANKING", "OPERATING", "TAX"])
-                    | (~Q(effect="PAY_EXPENSE") & Q(category=""))
-                ),
-                name="operation_category",
-            ),
         ]
         verbose_name = "Денежная операция"
         verbose_name_plural = "Денежные операции"
@@ -145,10 +130,6 @@ class CashOperation(models.Model):
                 raise ValidationError("Нельзя менять смысл операции, по которой уже есть проводки.")
         if self.effect == self.Effect.TRANSFER and not (self.source_kind and self.destination_kind):
             raise ValidationError("У перевода укажите, откуда и куда: касса или банк.")
-        if self.effect == self.Effect.PAY_EXPENSE and not self.category:
-            raise ValidationError("У расхода укажите группу.")
-        if self.effect != self.Effect.PAY_EXPENSE and self.category:
-            raise ValidationError("Группу указывают только у расхода.")
 
     def save(self, *args, **kwargs):
         self.full_clean()
@@ -174,8 +155,8 @@ class ExpenseCategory(models.Model):
     class Meta:
         db_table = "expense_category"
         ordering = ["name"]
-        verbose_name = "Категория расхода"
-        verbose_name_plural = "Категории расходов"
+        verbose_name = "Статья расхода"
+        verbose_name_plural = "Статьи расходов"
 
     def __str__(self):
         return self.name
@@ -217,7 +198,7 @@ class MoneyDocument(models.Model):
         blank=True,
         on_delete=models.PROTECT,
         related_name="money_documents",
-        verbose_name="Категория расхода",
+        verbose_name="Статья расхода",
     )
     sale = models.ForeignKey(
         "sales.Sale",
@@ -268,7 +249,7 @@ class MoneyDocument(models.Model):
             raise ValidationError("В расходе контрагентом может быть только сотрудник с подотчётом.")
         if effect == CashOperation.Effect.SHIPMENT_EXPENSE:
             if not self.expense_category_id:
-                raise ValidationError("Укажите категорию расхода.")
+                raise ValidationError("Укажите статью расхода.")
             if not self.order_id and not self.shipment_id:
                 raise ValidationError("Укажите поставку или спецификацию.")
         if (self.order_id or self.shipment_id) and not expense_effect:

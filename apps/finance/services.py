@@ -353,7 +353,7 @@ def record_money(
         order, shipment = _expense_link(order, shipment)
     elif effect == CashOperation.Effect.SHIPMENT_EXPENSE:
         if expense_category is None:
-            raise ValidationError("Укажите категорию расхода.")
+            raise ValidationError("Укажите статью расхода.")
         require_active(expense_category)
         if shipment is None and order is None:
             raise ValidationError("Укажите поставку или спецификацию.")
@@ -731,7 +731,7 @@ def save_expense_category(*, name, code="", description="", active=True, categor
 
     name = (name or "").strip()
     if not name:
-        raise ValidationError("Укажите название категории расхода.")
+        raise ValidationError("Укажите название статьи расхода.")
     created = category is None
     if created:
         category = ExpenseCategory(name=name, code=(code or "").strip() or _code(ExpenseCategory, name, "EXP"))
@@ -767,7 +767,7 @@ def deactivate_expense_category(category, *, actor=None):
         actor=actor,
         target_type="expense_category",
         target_id=category.pk,
-        detail="Категория расхода отключена.",
+        detail="Статья расхода отключена.",
     )
     return category
 
@@ -852,7 +852,7 @@ def update_money(
         order, shipment = _expense_link(order, shipment)
     elif effect == CashOperation.Effect.SHIPMENT_EXPENSE:
         if expense_category is None:
-            raise ValidationError("Укажите категорию расхода.")
+            raise ValidationError("Укажите статью расхода.")
         require_active(expense_category)
         if shipment is None and order is None:
             raise ValidationError("Укажите поставку или спецификацию.")

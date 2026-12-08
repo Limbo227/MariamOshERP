@@ -62,7 +62,7 @@ SECTIONS = [
             ("customer_receipt_create", "Поступление от покупателя"),
             ("payment_create", "Оплата поставщику"),
             ("expense_create", "Расход по статье"),
-            ("shipment_expense_create", "Расход поставки"),
+            ("shipment_expense_create", "Расход по поставке"),
             ("accountable_issue", "Выдача под отчёт"),
             ("deposit_create", "Взнос наличных в банк"),
             ("transfer_create", "Перевод между счетами"),

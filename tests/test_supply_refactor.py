@@ -416,7 +416,6 @@ def test_money_document_unpost_edit_and_repost(mill):
         code="rent-test",
         name="Аренда",
         effect=CashOperation.Effect.PAY_EXPENSE,
-        category=CashOperation.Category.OPERATING,
     )
     money = record_money(operation=rent, account=mill["cash"], amount="100", effective_date=DAY)
     assert money_balance(mill["cash"]) == Decimal("900.00")
@@ -439,7 +438,7 @@ def test_confirmed_accountable_expense_does_not_repost_as_cash(mill):
     employee = Party.objects.create(name="Экспедитор", is_employee=True)
     record_opening(effective_date=DAY, money=[{"account": mill["cash"], "amount": "1000"}])
     issued = CashOperation.objects.get(code="accountable-advance")
-    customs = CashOperation.objects.get(code="customs")
+    customs = CashOperation.objects.get(code="expense")
     advance = record_money(
         operation=issued, account=mill["cash"], amount="400", effective_date=DAY, party=employee
     )

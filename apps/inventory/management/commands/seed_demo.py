@@ -115,12 +115,13 @@ class Command(BaseCommand):
         receive = CashOperation.objects.get(code="receive-customer")
         advance = CashOperation.objects.get(code="accountable-advance")
         give_back = CashOperation.objects.get(code="accountable-return")
-        unloading = CashOperation.objects.get(code="unloading")
-        electricity = CashOperation.objects.get(code="electricity")
-        tax = CashOperation.objects.get(code="tax")
+        expense = CashOperation.objects.get(code="expense")
         deposit = CashOperation.objects.get(code="deposit-to-bank")
         rail = ExpenseCategory.objects.get(code="RAIL")
-        customs = ExpenseCategory.objects.get(code="CUSTOMS")
+        other = ExpenseCategory.objects.get(code="OTHER")
+        transport = ExpenseCategory.objects.get(code="TRANSPORT")
+        utilities = ExpenseCategory.objects.get(code="UTILITIES")
+        taxes = ExpenseCategory.objects.get(code="TAX")
 
         record_opening(
             effective_date=date(2025, 3, 1),
@@ -202,7 +203,7 @@ class Command(BaseCommand):
         )
         record_shipment_expense(
             account=kgs_bank, amount=D("240000"), effective_date=date(2025, 7, 16),
-            category=customs, shipment=july, note="Таможня и брокер, июльская партия", external_reference="CUS-2025-077", actor=user,
+            category=other, shipment=july, note="Таможня и брокер, июльская партия", external_reference="CUS-2025-077", actor=user,
         )
         duplicate = record_shipment_expense(
             account=kgs_bank, amount=D("99000"), effective_date=date(2025, 11, 26),
@@ -215,7 +216,7 @@ class Command(BaseCommand):
         )
         record_shipment_expense(
             account=cash, amount=D("18500"), effective_date=date(2025, 9, 22),
-            category=rail, shipment=july, note="Доплата бригаде за разгрузку, сентябрь", external_reference="CASH-2025-0922", actor=user,
+            category=transport, shipment=july, note="Доплата бригаде за разгрузку, сентябрь", external_reference="CASH-2025-0922", actor=user,
         )
         self._pay(
             pay, kaz, usd, "100000", date(2025, 12, 5),
@@ -289,19 +290,19 @@ class Command(BaseCommand):
         self._sales(aigul, nurlan, altyn, flour_wh, flour_bars, flour25, flour_hs, user, receive, kgs_bank)
 
         record_money(
-            operation=electricity, account=kgs_bank, amount=D("42800"), effective_date=date(2026, 1, 12),
-            note="Электричество, январь", external_reference="EL-2026-01", actor=user,
+            operation=expense, expense_category=utilities, account=kgs_bank, amount=D("42800"),
+            effective_date=date(2026, 1, 12), note="Электричество, январь", external_reference="EL-2026-01", actor=user,
         )
         record_money(
-            operation=tax, account=kgs_bank, amount=D("125000"), effective_date=date(2026, 4, 15),
-            note="Налог за 1 квартал", external_reference="TAX-2026-Q1", actor=user,
+            operation=expense, expense_category=taxes, account=kgs_bank, amount=D("125000"),
+            effective_date=date(2026, 4, 15), note="Налог за 1 квартал", external_reference="TAX-2026-Q1", actor=user,
         )
         held = record_money(
             operation=advance, account=cash, amount=D("20000"), effective_date=date(2026, 10, 6),
             party=bakyt, note="На разгрузку вагонов", external_reference="CASH-POD-1006", actor=user,
         )
         recognize_accountable(
-            advance=held.document.open_items.get(), operation=unloading, amount=D("12000"),
+            advance=held.document.open_items.get(), operation=expense, expense_category=transport, amount=D("12000"),
             effective_date=date(2026, 10, 9), shipment=april,
             note="Разгрузка апрельской партии, закрыто по чекам", actor=user,
         )

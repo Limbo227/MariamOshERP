@@ -315,7 +315,7 @@ def test_workplace_covers_reference_buying_receipt_and_money(boss_client):
             "note": "",
         },
     )
-    customs = ExpenseCategory.objects.get(code="SUPPLY")
+    customs = ExpenseCategory.objects.get(code="OTHER")
     post_ok(
         boss_client,
         reverse("expense_create"),

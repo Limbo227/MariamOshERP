@@ -77,8 +77,8 @@ def mill(db):
         pay=CashOperation.objects.get(code="pay-supplier"),
         receive=CashOperation.objects.get(code="receive-customer"),
         deposit=CashOperation.objects.get(code="deposit-to-bank"),
-        electricity=CashOperation.objects.get(code="electricity"),
-        tax=CashOperation.objects.get(code="tax"),
+        electricity=CashOperation.objects.create(code="electricity", name="Электричество", effect=CashOperation.Effect.PAY_EXPENSE),
+        tax=CashOperation.objects.get(code="expense"),
     )
 
 
@@ -107,7 +107,6 @@ def test_starter_operations_are_a_catalog(mill):
         code="rent",
         name="Аренда",
         effect=CashOperation.Effect.PAY_EXPENSE,
-        category=CashOperation.Category.OPERATING,
     )
     _open_money(mill, mill.cash, "1000")
     record_money(operation=rent, account=mill.cash, amount="150", effective_date=DAY)
@@ -586,7 +585,7 @@ def test_allocation_does_not_exceed_the_open_amounts(mill):
 def test_conversion_moves_two_amounts_and_is_not_income(mill):
     rub_bank = MoneyAccount.objects.create(name="MBank RUB", kind=MoneyAccount.Kind.BANK, currency="RUB")
     convert = CashOperation.objects.get(code="convert")
-    commission = CashOperation.objects.get(code="bank-commission")
+    commission = CashOperation.objects.get(code="expense")
     _open_money(mill, mill.bank, "1096000")
     conversion = record_money(
         operation=convert,
@@ -723,7 +722,7 @@ def test_customs_expense_follows_the_wagon_and_not_the_wheat_debt(mill):
     payable = party_amount(mill.supplier, "payable", "we_owe", "RUB")
     stock = stock_qty(mill.wheat, mill.wheat_bin)[0]
     _open_money(mill, mill.cash, "15000")
-    customs = CashOperation.objects.get(code="customs")
+    customs = CashOperation.objects.get(code="expense")
     payment = record_money(
         operation=customs,
         account=mill.cash,
@@ -737,7 +736,6 @@ def test_customs_expense_follows_the_wagon_and_not_the_wheat_debt(mill):
     assert stock_qty(mill.wheat, mill.wheat_bin)[0] == stock
     assert payment.order_id == spec.pk
     assert payment.shipment_id == shipment.pk
-    assert payment.operation.category == CashOperation.Category.CUSTOMS
     assert OpenItem.objects.filter(document=payment.document).exists() is False
     other = record_purchase(
         supplier=mill.supplier,
@@ -777,7 +775,7 @@ def test_employee_advance_becomes_an_expense_only_when_confirmed(mill):
     employee = Party.objects.create(name="Экспедитор", is_employee=True)
     issued = CashOperation.objects.get(code="accountable-advance")
     returned = CashOperation.objects.get(code="accountable-return")
-    customs = CashOperation.objects.get(code="customs")
+    customs = CashOperation.objects.get(code="expense")
     _open_money(mill, mill.cash, "50000")
     advance = record_money(operation=issued, account=mill.cash, amount="50000", effective_date=DAY, party=employee)
     assert money_balance(mill.cash) == 0

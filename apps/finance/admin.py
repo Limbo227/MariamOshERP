@@ -25,8 +25,8 @@ class ExpenseCategoryAdmin(admin.ModelAdmin):
 
 @admin.register(CashOperation)
 class CashOperationAdmin(admin.ModelAdmin):
-    list_display = ("name", "code", "effect", "category", "source_kind", "destination_kind", "active")
-    list_filter = ("effect", "category", "active")
+    list_display = ("name", "code", "effect", "source_kind", "destination_kind", "active")
+    list_filter = ("effect", "active")
     search_fields = ("name", "code")
 
 

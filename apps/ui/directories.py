@@ -390,7 +390,7 @@ def unit_list(request):
 OPERATION_EFFECTS = [
     (CashOperation.Effect.RECEIVE_FROM_PARTY, "Поступление от покупателя"),
     (CashOperation.Effect.PAY_PARTY, "Оплата поставщику"),
-    (CashOperation.Effect.PAY_EXPENSE, "Расход"),
+    (CashOperation.Effect.PAY_EXPENSE, "Расход (на что — выбирают статьёй в документе)"),
     (CashOperation.Effect.TRANSFER, "Перевод между своими счетами (касса, банк)"),
     (CashOperation.Effect.CONVERT, "Обмен валюты"),
 ]
@@ -403,12 +403,6 @@ class OperationForm(StyledForm):
         label="Что делает с деньгами",
         choices=OPERATION_EFFECTS,
         help_text="От этого зависит проводка и в какой форме операция выбирается.",
-    )
-    category = forms.ChoiceField(
-        label="Группа расхода",
-        choices=[("", "—"), *CashOperation.Category.choices],
-        required=False,
-        help_text="Только для расхода.",
     )
     source_kind = forms.ChoiceField(label="Откуда", choices=KINDS, required=False, help_text="Только для перевода и обмена.")
     destination_kind = forms.ChoiceField(label="Куда", choices=KINDS, required=False)
@@ -432,10 +426,6 @@ class OperationForm(StyledForm):
     def clean(self):
         cleaned = super().clean()
         effect = cleaned.get("effect")
-        if effect != CashOperation.Effect.PAY_EXPENSE:
-            cleaned["category"] = ""
-        elif not cleaned.get("category"):
-            self.add_error("category", "У расхода укажите группу.")
         if effect not in (CashOperation.Effect.TRANSFER, CashOperation.Effect.CONVERT):
             cleaned["source_kind"] = cleaned["destination_kind"] = ""
         elif effect == CashOperation.Effect.TRANSFER and not (cleaned.get("source_kind") and cleaned.get("destination_kind")):
@@ -451,8 +441,9 @@ def _new_code():
 
 
 _OPERATION_NOTE = (
-    "Вид операции выбирается в форме своего документа: поступление — в «От покупателя», оплата — в «Оплата поставщику», "
-    "расход — в «Расход», перевод — в «Перевод» и «Взнос в банк», обмен — в «Конвертация». "
+    "Вид операции говорит, как движутся деньги и чей долг меняется. На что потрачены деньги, говорит статья расхода: "
+    "её выбирают в самом расходе, новый вид операции для неё не нужен. "
+    "Перевод подбирается по счетам: касса → банк, банк → касса, банк → банк. "
     "Системные операции программа проводит сама: их можно только переименовать."
 )
 
@@ -489,7 +480,6 @@ def _operation_values(form, operation):
     values = {
         "name": data["name"],
         "effect": data.get("effect") or (operation.effect if operation else ""),
-        "category": data.get("category") or "",
         "source_kind": data.get("source_kind") or "",
         "destination_kind": data.get("destination_kind") or "",
         "active": _checked(data.get("active")),
@@ -512,7 +502,6 @@ def operation_edit(request, pk=None):
         initial = {
             "name": operation.name,
             "effect": operation.effect,
-            "category": operation.category,
             "source_kind": operation.source_kind,
             "destination_kind": operation.destination_kind,
             "code": operation.code,
