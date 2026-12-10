@@ -1,0 +1,26 @@
+{% extends "ui/shell.html" %}
+{% block title %}Склады — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Справочники / Склады{% endblock %}
+{% block heading %}Склады{% endblock %}
+{% block content %}
+  <div class="mb-4"><a class="btn-primary" href="{% url 'warehouse_create' %}">Добавить склад</a></div>
+  <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
+    <table class="min-w-full text-sm">
+      <thead class="bg-slate-50 text-left text-slate-500"><tr>
+        <th class="px-3 py-2 font-medium">Код</th><th class="px-3 py-2 font-medium">Название</th><th class="px-3 py-2 font-medium">Тип номенклатуры</th><th class="px-3 py-2 font-medium">Состояние</th><th class="px-3 py-2"><span class="sr-only">Действия</span></th>
+      </tr></thead>
+      <tbody>
+        {% for warehouse in page %}
+          <tr class="border-t border-slate-100" data-href="{% url 'warehouse_detail' warehouse.pk %}">
+            <td class="px-3 py-2">{{ warehouse.code }}</td>
+            <td class="px-3 py-2"><a class="underline" href="{% url 'warehouse_detail' warehouse.pk %}">{{ warehouse.name }}</a></td>
+            <td class="px-3 py-2">{% if warehouse.category %}{{ warehouse.category.name }}{% else %}Любые типы{% endif %}</td>
+            <td class="px-3 py-2">{% if warehouse.active %}Активен{% else %}Отключён{% endif %}</td>
+            <td class="px-3 py-2 text-right">{% url 'warehouse_detail' warehouse.pk as open_url %}{% url 'warehouse_edit' warehouse.pk as edit_url %}{% url 'warehouse_delete' warehouse.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url edit=edit_url delete=delete_url confirm="Удалить склад? Если на нём уже были движения, удалить не получится." %}</td>
+          </tr>
+        {% empty %}<tr><td colspan="5" class="px-3 py-8 text-center text-slate-500">Складов нет.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "ui/_pagination.html" %}
+{% endblock %}

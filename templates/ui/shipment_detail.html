@@ -1,0 +1,118 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Поставка — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Поставки / {{ shipment.pk }}{% endblock %}
+{% block heading %}Поставка №{{ shipment.pk }}{% if shipment.wagon_number %} · ваг. {{ shipment.wagon_number }}{% endif %}{% endblock %}
+{% block content %}
+  {% include "ui/_buying_tabs.html" %}
+  {% url 'shipment_list' as close_url %}
+  {% if shipment.status == "DRAFT" %}
+    {% include "ui/_doc_bar.html" with form_id="shipment-form" state=state close_url=close_url save_label="Записать" post_confirm="Провести поставку? Вес станет остатком, долг поставщику запишется по цене спецификации." %}
+  {% else %}
+    {% include "ui/_doc_bar.html" with form_id="shipment-form" state=state close_url=close_url post_confirm="Провести поставку заново? Если изменились вес, вагоны, дата приёмки или спецификация, склад и долг пересчитаются." %}
+  {% endif %}
+
+  <div class="mb-6 grid gap-4 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)]">
+    <form method="post" id="shipment-form" class="card space-y-4 p-5">
+      {% csrf_token %}
+      {% include "ui/_form_fields.html" %}
+      <div class="flex flex-wrap gap-2">
+        <button name="action" value="post" class="btn-primary" data-confirm="{% if shipment.status == 'DRAFT' %}Провести поставку? Вес станет остатком, долг поставщику запишется по цене спецификации.{% else %}Провести поставку заново? Склад и долг пересчитаются, если изменились вес, вагоны, дата или спецификация.{% endif %}">{% icon "check" "h-4 w-4" %}Провести и закрыть</button>
+        {% if shipment.status == "DRAFT" %}<button name="action" value="save" class="btn-ghost">Записать</button>{% endif %}
+        <a class="btn-ghost" href="{{ close_url }}">Закрыть</a>
+      </div>
+    </form>
+    <div class="space-y-4">
+      {% if shipment.status == "DRAFT" %}
+        <p class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">Черновик не меняет склад и долг. Когда вагоны пришли — укажите дату приёмки и нажмите «Провести и закрыть»: вес по документам встанет на склад, долг поставщику запишется по цене спецификации.</p>
+      {% else %}
+        <p class="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm">Поставка проведена — это и есть приёмка: зерно на складе, долг поставщику записан. Поля можно изменить и провести заново.</p>
+      {% endif %}
+      <dl class="card grid gap-4 p-5 sm:grid-cols-2">
+        <div><dt class="text-xs text-slate-500">Спецификация</dt><dd><a class="underline" href="{% url 'purchase_detail' shipment.order.pk %}">{% if shipment.order.specification_number %}№{{ shipment.order.specification_number }}{% else %}{{ shipment.order.document.number }}{% endif %}</a></dd></div>
+        <div><dt class="text-xs text-slate-500">Поставщик</dt><dd>{{ shipment.order.supplier.name }}</dd></div>
+        <div><dt class="text-xs text-slate-500">Договор</dt><dd>{% if shipment.order.contract %}{{ shipment.order.contract.number }}{% else %}Без договора{% endif %}</dd></div>
+        <div><dt class="text-xs text-slate-500">Цена спецификации</dt><dd class="tabular-nums">{% if line %}{{ line.price|money }} {{ shipment.order.currency }} за {{ line.product.unit|unit }}{% else %}—{% endif %}</dd></div>
+        <div><dt class="text-xs text-slate-500">Вес по документам</dt><dd class="tabular-nums">{{ shipment.quantity|qty }} кг <span class="text-slate-500">({{ shipment.quantity|tons }})</span></dd></div>
+        <div><dt class="text-xs text-slate-500">Принято по спецификации</dt><dd class="tabular-nums">{{ accepted|qty }}</dd></div>
+        {% if shipment.receipt_id %}<div class="sm:col-span-2"><dt class="text-xs text-slate-500">Внутренняя приёмка</dt><dd><a class="underline" href="{% url 'receipt_detail' shipment.receipt_id %}">{{ shipment.receipt.document.number }}</a> — меняется вместе с поставкой</dd></div>{% endif %}
+      </dl>
+    </div>
+  </div>
+  <div class="mb-2 flex flex-wrap items-center gap-3">
+    <h2 id="wagons" class="text-base font-semibold">Вагоны <span class="text-sm font-normal text-slate-500">— не обязательно для проведения: поставка принимается по весу документов</span></h2>
+    {% url 'shipment_detail' shipment.pk as back_url %}
+    <a class="btn-ghost ml-auto" href="{% url 'lab_passport' shipment.pk %}?next={{ back_url|urlencode }}">{% if shipment.passport %}Паспорт качества{% else %}Внести паспорт качества{% endif %}</a>
+  </div>
+  <form method="post" action="{% url 'shipment_wagons' shipment.pk %}#wagons" class="card mb-6 max-w-4xl overflow-x-auto p-4">
+    {% csrf_token %}
+    {% if wagon_error %}<p class="mb-3 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">{{ wagon_error }}</p>{% endif %}
+    <table class="data-table" id="wagon-table" data-target="{{ shipment.quantity }}" data-count="{{ shipment.wagon_count }}">
+      <thead><tr><th>Номер вагона</th><th>Накладная СМГС</th><th class="text-right">Вес по документам, кг</th><th>Лаборатория</th></tr></thead>
+      <tbody>
+        {% for wagon in wagons %}
+          <tr>
+            <td><input name="wagon_number" value="{{ wagon.wagon_number }}" class="w-full rounded-md border border-slate-300 px-3 py-2"></td>
+            <td><input name="waybill" value="{{ wagon.waybill|default:'' }}" class="w-full rounded-md border border-slate-300 px-3 py-2"></td>
+            <td><input name="weight_kg" value="{{ wagon.weight_kg }}" inputmode="decimal" class="w-full rounded-md border border-slate-300 px-3 py-2 text-right"></td>
+            <td class="whitespace-nowrap">{% if wagon.lab %}<a class="badge badge-{{ wagon.lab.kind }} no-underline" href="{% url 'lab_wagon' shipment.pk wagon.wagon_number %}?next={{ back_url|urlencode }}">{{ wagon.lab.label }}</a>{% else %}<span class="text-xs text-slate-500">после сохранения</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        {% for _ in blank_rows %}
+          <tr>
+            <td><input name="wagon_number" class="w-full rounded-md border border-slate-300 px-3 py-2"></td>
+            <td><input name="waybill" class="w-full rounded-md border border-slate-300 px-3 py-2"></td>
+            <td><input name="weight_kg" inputmode="decimal" class="w-full rounded-md border border-slate-300 px-3 py-2 text-right"></td>
+            <td></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><td class="text-sm text-slate-600" id="wagon-count"></td><td></td><td class="text-right text-sm font-medium tabular-nums" id="wagon-sum"></td><td></td></tr></tfoot>
+    </table>
+    <div class="mt-3 flex flex-wrap items-center gap-3">
+      <button type="button" class="btn-ghost" id="add-wagon">Добавить строку</button>
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="complete" value="1" class="h-4 w-4" {% if shipment.details_complete %}checked{% endif %}> Сверить с поставкой ({{ shipment.wagon_count }} ваг., {{ shipment.quantity|qty }} кг)</label>
+      <button class="btn-primary">Сохранить вагоны</button>
+    </div>
+  </form>
+  <template id="wagon-template">
+    <tr>
+      <td><input name="wagon_number" class="w-full rounded-md border border-slate-300 px-3 py-2"></td>
+      <td><input name="waybill" class="w-full rounded-md border border-slate-300 px-3 py-2"></td>
+      <td><input name="weight_kg" inputmode="decimal" class="w-full rounded-md border border-slate-300 px-3 py-2 text-right"></td>
+      <td></td>
+    </tr>
+  </template>
+  <script>
+    (function () {
+      var table = document.getElementById("wagon-table");
+      var target = parseFloat(table.dataset.target) || 0;
+      var count = parseInt(table.dataset.count, 10) || 0;
+      function num(text) { return parseFloat(String(text || "").replace(/\s/g, "").replace(",", ".")) || 0; }
+      function fmt(value) { return value.toLocaleString("ru-RU", { maximumFractionDigits: 3 }); }
+      function refresh() {
+        var sum = 0, rows = 0;
+        table.querySelectorAll("tbody tr").forEach(function (tr) {
+          var n = tr.querySelector("[name=wagon_number]").value.trim();
+          var w = num(tr.querySelector("[name=weight_kg]").value);
+          if (n || w) { rows += 1; sum += w; }
+        });
+        var ok = Math.abs(sum - target) < 0.0005 && rows === count;
+        document.getElementById("wagon-count").textContent = "Вагонов: " + rows + " из " + count;
+        var cell = document.getElementById("wagon-sum");
+        var diff = sum - target;
+        var note = ok ? " ✓" : (Math.abs(diff) >= 0.0005 ? " (разница " + fmt(diff) + " кг)" : " (не совпадает число вагонов)");
+        cell.textContent = "Итого " + fmt(sum) + " из " + fmt(target) + " кг" + note;
+        cell.className = "text-right text-sm font-medium tabular-nums " + (ok ? "text-emerald-700" : "text-amber-700");
+      }
+      table.addEventListener("input", refresh);
+      document.getElementById("add-wagon").addEventListener("click", function () {
+        table.querySelector("tbody").appendChild(document.getElementById("wagon-template").content.cloneNode(true));
+      });
+      refresh();
+    })();
+  </script>
+  <h2 class="mb-2 text-base font-semibold">Расходы по этой поставке</h2>
+  <p class="mb-2"><a class="btn-ghost" href="{% url 'shipment_expense_create' %}?shipment={{ shipment.pk }}">Добавить расход по этой поставке</a></p>
+  <ul class="space-y-1 text-sm">{% for expense in expenses %}<li><a class="underline" href="{% url 'money_detail' expense.pk %}">{{ expense.operation.name }} {{ expense.document.number }}</a> — {{ expense.amount|money }} {{ expense.account.currency }}</li>{% empty %}<li class="text-slate-500">Расходов по поставке нет.</li>{% endfor %}</ul>
+{% endblock %}

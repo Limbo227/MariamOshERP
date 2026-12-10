@@ -1,0 +1,89 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}{{ money.operation.name }} {{ money.document.number }} — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Финансы / {{ money.document.number }}{% endblock %}
+{% block heading %}{{ money.operation.name }} {{ money.document.number }} от {{ money.document.effective_date|date:"d/m/Y" }}{% endblock %}
+{% block content %}
+  {% url 'finance_home' as close_url %}
+  {% if form %}
+    {% include "ui/_doc_bar.html" with form_id="money-form" state=state close_url=close_url post_confirm="Провести документ заново? Деньги и зачёт долга пересчитаются." %}
+  {% else %}
+    {% include "ui/_doc_bar.html" with form_id="" state=state close_url=close_url note=locked %}
+  {% endif %}
+  {% if reversal %}
+    <div class="mb-4 max-w-3xl rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
+      <p class="font-semibold">Отменён {{ reversal.effective_date|date:"d/m/Y" }}</p>
+      <p>Причина: {{ reversal.note|default:"не указана" }}</p>
+    </div>
+  {% endif %}
+
+  <div class="grid gap-4 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)]">
+    {% if form %}
+      <form method="post" id="money-form" class="card space-y-4 p-5">
+        {% csrf_token %}
+        {% include "ui/_form_fields.html" %}
+        {% if money.operation.effect == "PAY_PARTY" %}
+          {% if debts %}
+            <fieldset class="space-y-2 rounded-md border border-slate-200 p-3">
+              <legend class="px-1 text-sm font-medium">Зачесть в долг</legend>
+              <p class="text-xs text-slate-500">Пустые поля — оплата закроет самые ранние приёмки сама. Что не ушло в долг, останется авансом.</p>
+              {% for row in debts %}
+                <label class="block text-sm">{{ row.label }} — долг {{ row.left|money }} {{ row.currency }}
+                  <input name="alloc-order-{{ row.order.pk }}" inputmode="decimal" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" placeholder="Сколько закрыть" value="{{ row.value|default:'' }}">
+                </label>
+              {% endfor %}
+            </fieldset>
+          {% else %}
+            <p class="text-sm text-slate-500">У поставщика нет открытого долга в валюте счёта. Оплата останется авансом.</p>
+          {% endif %}
+        {% endif %}
+        {% if preview %}<p class="rounded-md bg-slate-50 px-3 py-2 text-sm">{{ preview.text }}</p>{% endif %}
+        <div class="flex flex-wrap gap-2">
+          <button name="action" value="post" class="btn-primary" data-confirm="Провести документ заново? Деньги и зачёт долга пересчитаются.">{% icon "check" "h-4 w-4" %}Провести и закрыть</button>
+          {% if money.operation.effect == "CONVERT" %}<button name="action" value="preview" class="btn-ghost" formnovalidate>Показать курс</button>{% endif %}
+          <a class="btn-ghost" href="{{ close_url }}">Закрыть</a>
+        </div>
+      </form>
+    {% else %}
+      <dl class="card grid gap-4 p-5 sm:grid-cols-2">
+        <div><dt class="text-xs text-slate-500">Дата</dt><dd>{{ money.document.effective_date|date:"d/m/Y" }}</dd></div>
+        <div><dt class="text-xs text-slate-500">Счёт</dt><dd>{{ money.account.name }} ({{ money.account.currency }})</dd></div>
+        <div><dt class="text-xs text-slate-500">Сумма</dt><dd class="tabular-nums {% if reversal %}text-slate-400 line-through{% endif %}">{{ money.amount|money }} {{ money.account.currency }}</dd></div>
+        {% if money.counter_account %}<div><dt class="text-xs text-slate-500">Второй счёт</dt><dd>{{ money.counter_account.name }} ({{ money.counter_account.currency }})</dd></div>{% endif %}
+        {% if money.destination_amount %}<div><dt class="text-xs text-slate-500">Зачислено</dt><dd class="tabular-nums">{{ money.destination_amount|money }} {{ money.counter_account.currency }}</dd></div>{% endif %}
+        {% if money.rate %}<div><dt class="text-xs text-slate-500">Курс</dt><dd class="tabular-nums">{{ money.rate|rate }}</dd></div>{% endif %}
+        {% if money.party %}<div><dt class="text-xs text-slate-500">Контрагент</dt><dd>{{ money.party.name }}</dd></div>{% endif %}
+        {% if money.sale_id %}<div><dt class="text-xs text-slate-500">Продажа</dt><dd><a class="underline" href="{% url 'sale_detail' money.sale_id %}">{{ money.sale.document.number }}</a></dd></div>{% endif %}
+        {% if money.expense_category %}<div><dt class="text-xs text-slate-500">Статья расхода</dt><dd>{{ money.expense_category.name }}</dd></div>{% endif %}
+        {% if money.document.note %}<div class="sm:col-span-2"><dt class="text-xs text-slate-500">Комментарий</dt><dd>{{ money.document.note }}</dd></div>{% endif %}
+      </dl>
+    {% endif %}
+
+    <div class="space-y-4">
+      {% if split %}
+        <div class="card overflow-x-auto">
+          <div class="card-head"><h2 class="text-base font-semibold">Куда ушла оплата</h2></div>
+          <table class="data-table">
+            <tbody>
+              {% for row in split.rows %}
+                <tr><td>В долг: {% if row.url %}<a class="underline" href="{{ row.url }}">{{ row.label }}</a>{% else %}{{ row.label }}{% endif %}</td><td class="text-right tabular-nums">{{ row.amount|money }} {{ money.account.currency }}</td></tr>
+              {% endfor %}
+              <tr><td>В аванс поставщику</td><td class="text-right tabular-nums">{{ split.advance|money }} {{ money.account.currency }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      <div class="card p-4 text-sm">
+        <h2 class="mb-2 text-base font-semibold">Движения по счетам</h2>
+        <ul>{% for move in moves %}<li class="tabular-nums">{{ move.account.name }}: {{ move.amount_delta|money }} {{ move.account.currency }}</li>{% empty %}<li class="text-slate-500">Движений нет.</li>{% endfor %}</ul>
+      </div>
+    </div>
+  </div>
+
+  {% if show_cancel %}
+    <div id="cancel" class="mt-6">
+      {% url 'money_reverse' money.pk as cancel_url %}
+      {% include "ui/_cancel_box.html" with action=cancel_url what="документ" effect="Документ останется в журнале с пометкой «Отменён». Деньги вернутся на счёт, зачёт долга по нему снимется." open=1 %}
+    </div>
+  {% endif %}
+{% endblock %}

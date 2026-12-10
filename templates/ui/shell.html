@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% load static ui_format %}
+{% block body_attrs %} data-section="{% section_of request %}"{% endblock %}
+{% block body %}
+  <div class="min-h-screen bg-canvas text-ink md:flex">
+    <input id="nav-toggle" type="checkbox" class="peer sr-only" data-chrome>
+    {% if not request.embedded %}
+      <aside data-chrome class="hidden w-full shrink-0 flex-col border-r border-line bg-white print:!hidden peer-checked:flex md:sticky md:top-0 md:flex md:h-screen md:w-60 md:overflow-y-auto">
+        {% include "ui/_sidebar.html" %}
+      </aside>
+    {% endif %}
+    <div class="min-w-0 flex-1">
+      <header data-embed-header class="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-white px-4 py-2.5 print:hidden">
+        <div class="flex min-w-0 items-center gap-3">
+          <label for="nav-toggle" data-chrome class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 text-sm md:hidden">{% icon "menu" "h-4 w-4" %}Меню</label>
+          <div class="min-w-0">
+            <p class="truncate text-xs text-slate-500">{% block breadcrumb %}Главная{% endblock %}</p>
+            <h1 class="truncate text-lg font-semibold text-ink" data-tab-title>{% block heading %}Обзор{% endblock %}</h1>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 text-sm" data-chrome>
+          <span class="hidden text-slate-500 lg:inline">{% now "d/m/Y" %}</span>
+          <span class="hidden h-8 w-8 place-items-center rounded-full bg-accent-soft text-xs font-bold text-accent-ink sm:grid" title="{{ user.get_username }}">{{ user.get_username|slice:":2"|upper }}</span>
+        </div>
+      </header>
+      <main class="px-4 py-5 lg:px-6" data-preserve-scroll>
+        {% if messages %}
+          <ul class="mb-4 space-y-2 print:hidden">
+            {% for message in messages %}
+              <li class="rounded-md border px-3 py-2 text-sm {% if 'error' in message.tags %}border-red-300 bg-red-50 text-red-900{% elif 'success' in message.tags %}border-emerald-300 bg-emerald-50 text-emerald-900{% else %}border-amber-300 bg-amber-50{% endif %}">{{ message|friendly }}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  <script src="{% static 'js/dates.js' %}"></script>
+  <script src="{% static 'js/embedded.js' %}"></script>
+  <script>
+    document.addEventListener("submit", function (event) {
+      var form = event.target;
+      if (!(form instanceof HTMLFormElement)) return;
+      var submitter = event.submitter;
+      var text = submitter && submitter.getAttribute("data-confirm");
+      if (!text) text = form.getAttribute("data-confirm");
+      if (text && !window.confirm(text)) {
+        event.preventDefault();
+        return;
+      }
+      if (form.dataset.submitted === "1") {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitted = "1";
+      form.dataset.clean = "1";
+    });
+    document.querySelectorAll("form[method='post']").forEach(function (form) {
+      form.addEventListener("input", function () { form.dataset.dirty = "1"; });
+    });
+    window.addEventListener("beforeunload", function (event) {
+      // Closing the whole workplace asks once, from the workplace itself.
+      if (window.ErpEmbedded && window.ErpEmbedded.unloading()) return;
+      var dirty = document.querySelector("form[data-dirty='1']:not([data-clean='1'])");
+      if (!dirty) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
+    // «⋮» menus: one open at a time, placed over the page so a table never cuts them off.
+    function closeMenus(except) {
+      document.querySelectorAll("details[data-menu][open]").forEach(function (menu) {
+        if (menu !== except) menu.open = false;
+      });
+    }
+    document.addEventListener("toggle", function (event) {
+      var menu = event.target;
+      if (!(menu instanceof HTMLDetailsElement) || !menu.hasAttribute("data-menu") || !menu.open) return;
+      closeMenus(menu);
+      var list = menu.querySelector(".row-menu-list");
+      var box = menu.querySelector("summary").getBoundingClientRect();
+      list.style.left = "0px";
+      list.style.top = "0px";
+      var width = list.offsetWidth;
+      var height = list.offsetHeight;
+      var left = Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8));
+      var top = box.bottom + 4;
+      if (top + height > window.innerHeight - 8) top = Math.max(8, box.top - height - 4);
+      list.style.left = left + "px";
+      list.style.top = top + "px";
+    }, true);
+    document.addEventListener("click", function (event) {
+      document.querySelectorAll("details[data-menu][open]").forEach(function (menu) {
+        if (!menu.contains(event.target)) menu.open = false;
+      });
+      // A journal row opens its document, like a double click in 1C, unless a link or button was hit.
+      var row = event.target.closest("tr[data-href]");
+      if (row && !event.target.closest("a, button, input, select, textarea, summary, details, label")) {
+        if (window.ErpEmbedded && (event.ctrlKey || event.metaKey || window.ErpEmbedded.pinned())) {
+          window.ErpEmbedded.open(row.dataset.href, "");
+        } else {
+          window.location.href = row.dataset.href;
+        }
+      }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closeMenus(null);
+    });
+    window.addEventListener("scroll", function () { closeMenus(null); }, true);
+    window.addEventListener("resize", function () { closeMenus(null); });
+    var scrollKey = "scroll:" + location.pathname + location.search;
+    var saved = sessionStorage.getItem(scrollKey);
+    if (saved) window.scrollTo(0, parseInt(saved, 10) || 0);
+    window.addEventListener("pagehide", function () {
+      sessionStorage.setItem(scrollKey, String(window.scrollY));
+    });
+  </script>
+{% endblock %}

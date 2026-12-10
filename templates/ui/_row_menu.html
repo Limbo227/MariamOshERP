@@ -1,0 +1,36 @@
+{% comment %}
+  The one action menu for every list, journal and document: a single «⋮» button.
+  Pass any of: open, edit, print (urls); toggle (url) with toggle_label; delete (url) with confirm;
+  or items — a list of {label, url, post, action, confirm, danger} built in the view.
+{% endcomment %}
+<details class="row-menu relative inline-block text-left" data-menu>
+  <summary class="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md text-xl leading-none text-slate-500 hover:bg-slate-100 hover:text-ink" aria-label="Действия" title="Действия">⋮</summary>
+  <div class="row-menu-list z-40 min-w-48 overflow-hidden rounded-lg border border-line bg-white py-1 text-sm shadow-lg" role="menu">
+    {% if open %}<a href="{{ open }}" class="block px-3 py-2 text-ink no-underline hover:bg-slate-50" role="menuitem">Открыть</a>{% endif %}
+    {% if edit %}<a href="{{ edit }}" class="block px-3 py-2 text-ink no-underline hover:bg-slate-50" role="menuitem">Изменить</a>{% endif %}
+    {% if print %}<a href="{{ print }}" class="block px-3 py-2 text-ink no-underline hover:bg-slate-50" role="menuitem">Печать</a>{% endif %}
+    {% for item in items %}
+      {% if item.post %}
+        <form method="post" action="{{ item.url }}" class="{% if item.danger %}border-t border-line{% endif %}">
+          {% csrf_token %}
+          {% if item.action %}<input type="hidden" name="action" value="{{ item.action }}">{% endif %}
+          <button class="block w-full px-3 py-2 text-left {% if item.danger %}text-red-700 hover:bg-red-50{% else %}text-ink hover:bg-slate-50{% endif %}" {% if item.confirm %}data-confirm="{{ item.confirm }}"{% endif %} role="menuitem">{{ item.label }}</button>
+        </form>
+      {% else %}
+        <a href="{{ item.url }}" class="block px-3 py-2 no-underline {% if item.danger %}text-red-700 hover:bg-red-50{% else %}text-ink hover:bg-slate-50{% endif %}" role="menuitem">{{ item.label }}</a>
+      {% endif %}
+    {% endfor %}
+    {% if toggle %}
+      <form method="post" action="{{ toggle }}">
+        {% csrf_token %}
+        <button class="block w-full px-3 py-2 text-left text-ink hover:bg-slate-50" role="menuitem">{{ toggle_label|default:"Отключить" }}</button>
+      </form>
+    {% endif %}
+    {% if delete %}
+      <form method="post" action="{{ delete }}" class="border-t border-line">
+        {% csrf_token %}
+        <button class="block w-full px-3 py-2 text-left text-red-700 hover:bg-red-50" data-confirm="{{ confirm|default:'Удалить запись?' }}" role="menuitem">Удалить</button>
+      </form>
+    {% endif %}
+  </div>
+</details>

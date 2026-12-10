@@ -1,0 +1,72 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Кассовая книга — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Финансы / Кассовая книга{% endblock %}
+{% block heading %}Кассовая книга{% endblock %}
+{% block content %}
+  {% include "ui/_finance_tabs.html" %}
+  {% if not account %}
+    <div class="card p-6 text-sm">
+      <p>Нет ни одной кассы или счёта. <a class="underline" href="{% url 'account_create' 'CASH' %}">Добавить кассу</a></p>
+    </div>
+  {% else %}
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-3 print:hidden">
+      <form method="get" class="flex flex-wrap items-end gap-2">
+        <label class="text-sm">Касса или счёт
+          <select name="account" class="field-input w-56" onchange="this.form.submit()">
+            {% for row in accounts %}<option value="{{ row.pk }}" {% if row.pk == account.pk %}selected{% endif %}>{{ row.name }} — {{ row.currency }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="text-sm">С
+          <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|date:'d/m/Y' }}" class="field-input w-40">
+        </label>
+        <label class="text-sm">По
+          <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|date:'d/m/Y' }}" class="field-input w-40">
+        </label>
+        <button class="btn-ghost">Показать</button>
+        <a class="btn-ghost" href="?account={{ account.pk }}&date_from={{ yesterday|date:'Y-m-d' }}&date_to={{ yesterday|date:'Y-m-d' }}" title="Предыдущий день">←</a>
+        <a class="btn-ghost" href="?account={{ account.pk }}&date_from={{ tomorrow|date:'Y-m-d' }}&date_to={{ tomorrow|date:'Y-m-d' }}" title="Следующий день">→</a>
+      </form>
+      <div class="flex flex-wrap gap-2">
+        <a class="btn-primary" href="{% url 'customer_receipt_create' %}?account={{ account.pk }}">{% icon "plus" "h-4 w-4" %}Приход</a>
+        <a class="btn-ghost" href="{% url 'expense_create' %}?account={{ account.pk }}">Расход</a>
+        {% if account.kind == "CASH" %}
+          <a class="btn-ghost" href="{% url 'deposit_create' %}?account={{ account.pk }}">Взнос в банк</a>
+          <a class="btn-ghost" href="{% url 'accountable_issue' %}?account={{ account.pk }}">Под отчёт</a>
+        {% endif %}
+        <button type="button" class="btn-ghost" onclick="window.print()">{% icon "print" "h-4 w-4" %}Печать</button>
+      </div>
+    </div>
+    <p class="mb-3 text-sm text-slate-600">{{ account.name }} · {{ account.currency }} · {% if date_from == date_to %}{{ date_from|date:"d/m/Y" }}{% else %}{{ date_from|date:"d/m/Y" }} — {{ date_to|date:"d/m/Y" }}{% endif %}</p>
+    <div class="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="card p-4"><span class="text-sm text-slate-500">Остаток на начало</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ opening|money }} <span class="text-sm font-normal text-slate-500">{{ account.currency }}</span></p></div>
+      <div class="card p-4"><span class="text-sm text-slate-500">Приход</span><p class="mt-1 text-xl font-semibold tabular-nums text-emerald-700">{{ income|money }}</p></div>
+      <div class="card p-4"><span class="text-sm text-slate-500">Расход</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ spent|money }}</p></div>
+      <div class="card p-4"><span class="text-sm text-slate-500">Остаток на конец</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ closing|money }} <span class="text-sm font-normal text-slate-500">{{ account.currency }}</span></p>{% if account.kind == "CASH" %}<span class="text-xs text-slate-500">сверьте с наличными в конце дня</span>{% endif %}</div>
+    </div>
+    <div class="card overflow-x-auto">
+      <table class="data-table">
+        <thead><tr><th>Дата</th><th>Документ</th><th class="text-right">Приход</th><th class="text-right">Расход</th><th>Операция</th><th>От кого / кому</th><th>Основание</th><th class="text-right">Остаток</th></tr></thead>
+        <tbody>
+          <tr class="text-slate-500"><td></td><td colspan="6">Остаток на начало</td><td class="text-right tabular-nums">{{ opening|money }}</td></tr>
+          {% for row in rows %}
+            <tr {% if row.money %}data-href="{% url 'money_detail' row.money.pk %}"{% endif %}>
+              <td class="whitespace-nowrap">{{ row.move.effective_date|date:"d/m/Y" }}</td>
+              <td class="whitespace-nowrap">{% if row.money %}<a class="font-medium text-accent-ink underline" href="{% url 'money_detail' row.money.pk %}">{{ row.move.document.number }}</a>{% else %}{{ row.move.document.number }}{% endif %}</td>
+              <td class="text-right tabular-nums">{% if row.income %}{{ row.income|money }}{% endif %}</td>
+              <td class="text-right tabular-nums">{% if row.spent %}{{ row.spent|money }}{% endif %}</td>
+              <td>{{ row.what }}{% if row.money.payment_method and row.money.payment_method != "CASH" %} <span class="text-xs text-slate-500">({{ row.money.get_payment_method_display }})</span>{% endif %}</td>
+              <td>{{ row.who|default:"—" }}</td>
+              <td class="max-w-xs text-slate-600">{{ row.basis|truncatechars:70 }}</td>
+              <td class="text-right tabular-nums">{{ row.balance|money }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="8" class="px-3 py-8 text-center text-slate-500">За этот период движений нет.</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr class="font-semibold"><td></td><td>Итого</td><td class="text-right tabular-nums">{{ income|money }}</td><td class="text-right tabular-nums">{{ spent|money }}</td><td colspan="3"></td><td class="text-right tabular-nums">{{ closing|money }}</td></tr></tfoot>
+      </table>
+    </div>
+    {% if account.kind == "BANK" %}<p class="mt-3 text-sm text-slate-600">Движения по банку удобнее вносить из выписки: <a class="underline" href="{% url 'bank_statements' %}?account={{ account.pk }}">Выписки банка</a>.</p>{% endif %}
+  {% endif %}
+{% endblock %}

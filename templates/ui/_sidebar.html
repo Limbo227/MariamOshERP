@@ -1,0 +1,40 @@
+{% load ui_format %}
+{% comment %}
+  The sidebar. A page opened on its own shows the lists of its section only.
+  The workplace (workspace=True) draws every section's lists and static/js/workspace.js shows the active tab's.
+{% endcomment %}
+<a href="{% url 'workspace' %}" class="flex items-center gap-3 border-b border-line px-4 py-3.5 no-underline"{% if workspace %} data-ws-home{% endif %}>
+  <span class="grid h-9 w-9 place-items-center rounded-lg bg-accent text-sm font-bold text-white">М</span>
+  <span>
+    <span class="block text-sm font-bold text-ink">Мариам-Ош</span>
+    <span class="block text-xs text-slate-500">Учёт мельницы</span>
+  </span>
+</a>
+<nav class="flex flex-1 flex-col gap-0.5 px-2 py-3" aria-label="Разделы"{% if workspace %} data-ws-nav{% endif %}>
+  {% sidebar request as sections %}
+  {% for section in sections %}
+    <a href="{{ section.url }}" data-section-link="{{ section.key }}" class="nav-section{% if section.active %} is-active{% endif %}"{% if section.active %} aria-current="true"{% endif %}>{% icon section.icon %}<span>{{ section.label }}</span></a>
+    {% if section.items|length > 1 or section.create %}
+      {% if workspace or section.active %}
+        <div class="mb-2 ml-8 mt-0.5 flex flex-col gap-0.5" data-section-items="{{ section.key }}"{% if not section.active %} hidden{% endif %}>
+          {% for link in section.items %}
+            <a href="{{ link.url }}" class="nav-item{% if link.active %} is-active{% endif %}">{{ link.label }}</a>
+          {% endfor %}
+          {% if section.create %}
+            <span class="px-2 pt-1.5 text-xs text-slate-400">Создать</span>
+            {% for link in section.create %}
+              <a href="{{ link.url }}" class="nav-item{% if link.active %} is-active{% endif %}" data-label="{{ link.label }}"><span class="font-bold text-accent">+</span> {{ link.label }}</a>
+            {% endfor %}
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endif %}
+  {% endfor %}
+</nav>
+<div class="border-t border-line px-4 py-3 text-xs text-slate-500">
+  <span class="block truncate font-medium text-slate-700">{{ user.get_full_name|default:user.get_username }}</span>
+  <form method="post" action="{% url 'logout' %}" class="mt-1"{% if workspace %} data-ws-logout{% endif %}>
+    {% csrf_token %}
+    <button class="inline-flex items-center gap-1.5 text-slate-500 hover:text-ink">{% icon "logout" "h-4 w-4" %}Выйти</button>
+  </form>
+</div>

@@ -1,0 +1,168 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Выписки банка — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Финансы / Выписки банка{% endblock %}
+{% block heading %}Выписки банка{% endblock %}
+{% block content %}
+  {% include "ui/_finance_tabs.html" %}
+  <p class="mb-4 max-w-3xl text-sm text-slate-600">Файл выписки из интернет-банка (формат 1С, .txt) загружается целиком: остатки банка и все строки. Строки, которые уже есть в учёте, отмечаются сами. Остальные бухгалтер проверяет и проводит. Внизу — сверка: остаток по банку и остаток в учёте за тот же период.</p>
+  {% if not banks %}
+    <div class="card p-6 text-sm">Нет банковских счетов. <a class="underline" href="{% url 'account_create' 'BANK' %}">Добавить счёт</a></div>
+  {% else %}
+    <form method="post" enctype="multipart/form-data" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+      {% csrf_token %}
+      <label class="text-sm">Счёт в банке
+        <select name="account" class="field-input w-56">
+          {% for row in banks %}<option value="{{ row.pk }}" {% if account and row.pk == account.pk %}selected{% endif %}>{{ row.name }} — {{ row.currency }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">Файл выписки
+        <input type="file" name="file" accept=".txt" class="mt-1 block text-sm" required>
+      </label>
+      <button class="btn-primary">{% icon "plus" "h-4 w-4" %}Загрузить выписку</button>
+      <p class="w-full text-xs text-slate-500">Валюта проверяется по самому файлу: выписку в рублях нельзя загрузить в счёт в сомах. Повторная загрузка того же файла ничего не удваивает и заново ищет строки в учёте.</p>
+      {% if upload.errors %}<p class="w-full text-sm text-red-700">{% for field, errors in upload.errors.items %}{{ errors|join:" " }} {% endfor %}</p>{% endif %}
+    </form>
+
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+      <form method="get" class="flex items-center gap-2">
+        <select name="account" class="field-input w-56" onchange="this.form.submit()" aria-label="Счёт">
+          {% for row in banks %}<option value="{{ row.pk }}" {% if account and row.pk == account.pk %}selected{% endif %}>{{ row.name }} — {{ row.currency }}</option>{% endfor %}
+        </select>
+      </form>
+    </div>
+
+    <div class="card mb-4 overflow-x-auto">
+      <table class="data-table">
+        <thead><tr><th>Выписка</th><th>Файл</th><th class="text-right">Остаток на начало</th><th class="text-right">Поступило</th><th class="text-right">Списано</th><th class="text-right">Остаток на конец</th><th class="text-right">В учёте на конец</th><th>Сверка</th><th><span class="sr-only">Действия</span></th></tr></thead>
+        <tbody>
+          {% for row in summary %}
+            {% with item=row.statement check=row.check %}
+              <tr data-href="?account={{ account.pk }}&statement={{ item.pk }}" class="{% if statement and item.pk == statement.pk %}bg-teal-50{% endif %}">
+                <td class="whitespace-nowrap"><a class="font-medium text-accent-ink underline" href="?account={{ account.pk }}&statement={{ item.pk }}">{{ item.date_from|date:"d/m/Y" }} — {{ item.date_to|date:"d/m/Y" }}</a></td>
+                <td class="max-w-44 truncate text-sm text-slate-600" title="{{ item.source_file }}">{{ item.source_file|default:"—" }}</td>
+                <td class="whitespace-nowrap text-right tabular-nums">{% if item.opening is not None %}{{ item.opening|money }}{% else %}—{% endif %}</td>
+                <td class="whitespace-nowrap text-right tabular-nums text-emerald-700">{% if item.total_in is not None %}{{ item.total_in|money }}{% else %}—{% endif %}</td>
+                <td class="whitespace-nowrap text-right tabular-nums">{% if item.total_out is not None %}{{ item.total_out|money }}{% else %}—{% endif %}</td>
+                <td class="whitespace-nowrap text-right tabular-nums">{% if item.closing is not None %}{{ item.closing|money }}{% else %}—{% endif %}</td>
+                <td class="whitespace-nowrap text-right tabular-nums">{{ check.rows.3.books|money }}</td>
+                <td class="min-w-36 text-sm">
+                  {% if not check.known %}<span class="text-slate-500">остатки банка неизвестны</span>
+                  {% elif check.agrees %}<span class="badge badge-ok">сходится</span>
+                  {% else %}<span class="font-medium text-red-700">разница</span> <span class="whitespace-nowrap tabular-nums text-red-700">{{ check.gap|money }}</span>{% endif %}
+                  {% if check.new_count %}<span class="block text-xs text-slate-500">не разобрано строк: {{ check.new_count }}</span>{% endif %}
+                </td>
+                <td class="text-right">{% include "ui/_row_menu.html" with items=row.menu open="" edit="" print="" delete="" toggle="" %}</td>
+              </tr>
+            {% endwith %}
+          {% empty %}
+            <tr><td colspan="9" class="px-3 py-8 text-center text-slate-500">По этому счёту выписок нет. Загрузите файл.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if statement %}
+      <h2 class="mb-2 text-base font-semibold">Сверка за {{ statement.date_from|date:"d/m/Y" }} — {{ statement.date_to|date:"d/m/Y" }} · {{ account.name }} {{ account.currency }}</h2>
+      <div class="mb-4 grid gap-4 lg:grid-cols-2">
+        <div class="card overflow-x-auto">
+          <table class="data-table">
+            <thead><tr><th></th><th class="text-right">По банку</th><th class="text-right">В учёте</th><th class="text-right">Разница</th></tr></thead>
+            <tbody>
+              {% for row in check.rows %}
+                <tr class="{% if forloop.last %}font-semibold{% endif %}">
+                  <td>{{ row.label }}</td>
+                  <td class="whitespace-nowrap text-right tabular-nums">{% if row.bank is not None %}{{ row.bank|money }}{% else %}—{% endif %}</td>
+                  <td class="whitespace-nowrap text-right tabular-nums">{{ row.books|money }}</td>
+                  <td class="whitespace-nowrap text-right tabular-nums {% if row.diff %}text-red-700{% endif %}">{% if row.diff is not None %}{{ row.diff|money }}{% else %}—{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="card p-4 text-sm">
+          {% if not check.known %}
+            <p>Остатки банка для этой выписки не сохранены: она загружена до того, как их стали хранить. Загрузите тот же файл ещё раз — остатки подставятся, строки не задвоятся.</p>
+          {% elif check.agrees %}
+            <p class="font-semibold text-emerald-700">Сходится: остаток в учёте на {{ statement.date_to|date:"d/m/Y" }} равен остатку банка.</p>
+          {% else %}
+            <p class="font-semibold text-red-700">Не сходится на {{ check.gap|money }} {{ account.currency }} (банк минус учёт).</p>
+            <ul class="mt-2 list-disc space-y-1 pl-5 text-slate-700">
+              {% if check.opening_gap %}<li>Уже на начало периода разница {{ check.opening_gap|money }}: не сверен предыдущий период или не внесены начальные остатки.</li>{% endif %}
+              {% if check.new_count %}<li>Не разобрано строк: {{ check.new_count }} — поступления {{ check.new_in|money }}, списания {{ check.new_out|money }}. Если их провести, разница станет {{ check.gap_after_new|money }}.</li>{% endif %}
+              {% if check.skipped_count %}<li>Пропущено строк: {{ check.skipped_count }} — поступления {{ check.skipped_in|money }}, списания {{ check.skipped_out|money }}. Пропущенные строки в учёт не попадают.</li>{% endif %}
+              <li>Остальное — документы в учёте, которых нет в выписке (или наоборот): сравните «Поступило» и «Списано».</li>
+            </ul>
+          {% endif %}
+          <p class="mt-3 text-xs text-slate-500">«В учёте» — все движения этого счёта в системе за тот же период: и проведённые из выписки, и внесённые вручную.</p>
+        </div>
+      </div>
+
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        {% for tab in status_tabs %}
+          <a href="?account={{ account.pk }}&statement={{ statement.pk }}&status={{ tab.value }}" class="badge {% if status == tab.value %}badge-accent{% endif %} no-underline">{{ tab.label }} {{ tab.count }}</a>
+        {% endfor %}
+        <span class="ml-auto"></span>
+        {% if check.new_count %}
+          <form method="post" action="{% url 'bank_post_suggested' %}">
+            {% csrf_token %}
+            <input type="hidden" name="statement" value="{{ statement.pk }}">
+            <button class="btn-ghost" data-confirm="Найти строки в учёте ещё раз и провести те, для которых система узнала, что это? Остальные останутся.">{% icon "check" "h-4 w-4" %}Провести распознанные</button>
+          </form>
+        {% endif %}
+      </div>
+
+      <div class="card overflow-x-auto">
+        <table class="data-table">
+          <thead><tr><th>Дата</th><th>№</th><th>Контрагент и назначение</th><th class="text-right">Поступило</th><th class="text-right">Списано</th><th>Что это / в учёте</th><th><span class="sr-only">Действия</span></th></tr></thead>
+          <tbody>
+            {% for row in rows %}
+              {% with line=row.line %}
+                <tr>
+                  <td class="whitespace-nowrap">{{ line.date|date:"d/m/Y" }}</td>
+                  <td class="whitespace-nowrap text-slate-500">{{ line.number }}</td>
+                  <td class="max-w-md"><span class="font-medium">{{ line.counterparty|default:"—" }}</span><span class="block text-xs text-slate-500">{{ line.purpose|truncatechars:140 }}</span></td>
+                  <td class="whitespace-nowrap text-right tabular-nums text-emerald-700">{% if line.direction == "IN" %}{{ line.amount|money }}{% endif %}</td>
+                  <td class="whitespace-nowrap text-right tabular-nums">{% if line.direction == "OUT" %}{{ line.amount|money }}{% endif %}</td>
+                  {% if line.status == "NEW" %}
+                    <td class="min-w-72">
+                      <form method="post" action="{% url 'bank_line_post' line.pk %}" id="line-{{ line.pk }}">
+                        {% csrf_token %}
+                        <select name="choice" class="field-input w-full" required>
+                          <option value="">Выберите…</option>
+                          {% for group_label, options in row.groups %}
+                            <optgroup label="{{ group_label }}">
+                              {% for value, label in options %}<option value="{{ value }}" {% if value == row.suggested %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                            </optgroup>
+                          {% endfor %}
+                        </select>
+                        {% if row.suggested %}<span class="mt-1 block text-xs text-emerald-700">Распознано: {{ row.reason }}</span>
+                        {% elif row.reason %}<span class="mt-1 block text-xs text-amber-700">{{ row.reason }}</span>
+                        {% else %}<span class="mt-1 block text-xs text-amber-700">Не распознано — выберите вручную</span>{% endif %}
+                      </form>
+                    </td>
+                    <td class="whitespace-nowrap text-right">
+                      <button form="line-{{ line.pk }}" class="btn-primary">Провести</button>
+                      <form method="post" action="{% url 'bank_line_skip' line.pk %}" class="inline">{% csrf_token %}<button class="btn-ghost" title="Строка не нужна в учёте">Пропустить</button></form>
+                    </td>
+                  {% else %}
+                    <td>
+                      {% if line.money %}<a class="underline" href="{% url 'money_detail' line.money.pk %}">{{ line.money.document.number }}</a>{% elif line.status == "MATCHED" %}<span class="text-xs text-slate-500">QR-оплаты дня в продажах</span>{% endif %}
+                      <span class="badge {% if line.status == 'SKIPPED' %}{% else %}badge-ok{% endif %}">{{ line.get_status_display }}</span>
+                    </td>
+                    <td class="text-right">
+                      {% if line.status == "SKIPPED" or not line.money %}<form method="post" action="{% url 'bank_line_reopen' line.pk %}" class="inline">{% csrf_token %}<button class="btn-ghost" data-confirm="Вернуть строку в работу?">Вернуть</button></form>{% endif %}
+                    </td>
+                  {% endif %}
+                </tr>
+              {% endwith %}
+            {% empty %}
+              <tr><td colspan="7" class="px-3 py-10 text-center text-slate-500">Строк нет.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "ui/_pagination.html" %}
+    {% endif %}
+  {% endif %}
+{% endblock %}

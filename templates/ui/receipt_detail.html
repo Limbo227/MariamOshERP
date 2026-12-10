@@ -1,0 +1,75 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Приёмка {{ receipt.document.number }} — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Закупка товаров / Приёмка {{ receipt.document.number }}{% endblock %}
+{% block heading %}Приёмка {{ receipt.document.number }} от {{ receipt.document.effective_date|date:"d/m/Y" }}{% endblock %}
+{% block content %}
+  {% include "ui/_buying_tabs.html" %}
+  {% url 'receipt_list' as close_url %}
+  {% if locked %}
+    {% include "ui/_doc_bar.html" with form_id="" state=state close_url=close_url note=locked %}
+  {% else %}
+    {% include "ui/_doc_bar.html" with form_id="receipt-form" state=state close_url=close_url post_confirm="Провести приёмку заново? Склад и долг поставщику пересчитаются." %}
+  {% endif %}
+  {% if source_shipment %}<p class="mb-4 text-sm"><a class="text-accent-ink underline" href="{% url 'shipment_detail' source_shipment.pk %}">Открыть поставку №{{ source_shipment.pk }}</a></p>{% endif %}
+  {% if reversal %}
+    <div class="mb-4 max-w-3xl rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
+      <p class="font-semibold">Отменена {{ reversal.effective_date|date:"d/m/Y" }}</p>
+      <p>Причина: {{ reversal.note|default:"не указана" }}</p>
+    </div>
+  {% endif %}
+
+  <div class="grid gap-4 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)]">
+    {% if form %}
+      <form method="post" id="receipt-form" class="card space-y-4 p-5">
+        {% csrf_token %}
+        <p class="text-sm text-slate-600">Поставщик: <b>{{ receipt.supplier.name }}</b>. Цены нет: долг считается по цене заказа.</p>
+        {% include "ui/_form_fields.html" %}
+        <div class="flex flex-wrap gap-2">
+          <button name="action" value="post" class="btn-primary" data-confirm="Провести приёмку заново? Склад и долг поставщику пересчитаются.">{% icon "check" "h-4 w-4" %}Провести и закрыть</button>
+          <a class="btn-ghost" href="{{ close_url }}">Закрыть</a>
+        </div>
+      </form>
+    {% else %}
+      <dl class="card grid gap-4 p-5 sm:grid-cols-2">
+        <div><dt class="text-xs text-slate-500">Дата приёмки</dt><dd>{{ receipt.document.effective_date|date:"d/m/Y" }}</dd></div>
+        <div><dt class="text-xs text-slate-500">Поставщик</dt><dd>{{ receipt.supplier.name }}</dd></div>
+        <div><dt class="text-xs text-slate-500">Склад</dt><dd>{{ receipt.warehouse.name }}</dd></div>
+        {% if source_shipment %}
+          <div><dt class="text-xs text-slate-500">Отправка</dt><dd>{% if source_shipment.departure_date %}{{ source_shipment.departure_date|date:"d/m/Y" }}{% else %}—{% endif %}{% if source_shipment.departure_station %}, {{ source_shipment.departure_station }}{% endif %}</dd></div>
+        {% endif %}
+        {% if receipt.document.note %}<div class="sm:col-span-2"><dt class="text-xs text-slate-500">Комментарий</dt><dd>{{ receipt.document.note }}</dd></div>{% endif %}
+      </dl>
+    {% endif %}
+
+    <div class="space-y-4">
+      <div class="card overflow-x-auto">
+        <div class="card-head"><h2 class="text-base font-semibold">Что принято</h2><span class="text-sm text-slate-500 tabular-nums {% if reversal %}line-through{% endif %}">{{ payable|money }} {{ currency }}</span></div>
+        <table class="data-table">
+          <thead><tr><th>Товар</th><th class="text-right">Количество</th><th class="text-right">Сумма</th><th>Заказ</th></tr></thead>
+          <tbody>
+            {% for row in lines %}
+              <tr>
+                <td>{{ row.line.product.name }}</td>
+                <td class="text-right tabular-nums">{{ row.line.quantity|qty }} {{ row.line.product.get_unit_display }}</td>
+                <td class="text-right tabular-nums">{{ row.amount|money }}</td>
+                <td>{% if row.line.purchase_line_id %}<a class="underline" href="{% url 'purchase_detail' row.line.purchase_line.order_id %}">{{ row.line.purchase_line.order.document.number }}</a>{% else %}—{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="card p-4 text-sm">
+        <h2 class="mb-2 text-base font-semibold">Открытые суммы</h2>
+        <ul>{% for row in debts %}<li>{{ row.item.get_side_display }} <span class="tabular-nums">{{ row.left|money }}</span> {{ row.item.currency }}</li>{% empty %}<li class="text-slate-500">Открытых сумм нет.</li>{% endfor %}</ul>
+      </div>
+    </div>
+  </div>
+
+  {% if show_cancel %}
+    <div id="cancel" class="mt-6">
+      {% url 'receipt_reverse' receipt.pk as cancel_url %}
+      {% include "ui/_cancel_box.html" with action=cancel_url what="приёмку" effect="Приёмка останется в журнале с пометкой «Отменена». Товар уйдёт со склада, долг поставщику по ней закроется." open=1 %}
+    </div>
+  {% endif %}
+{% endblock %}

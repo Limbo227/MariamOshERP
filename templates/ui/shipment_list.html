@@ -1,0 +1,79 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Поставки — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Поставки{% endblock %}
+{% block heading %}Мониторинг поставок{% endblock %}
+{% block content %}
+  {% include "ui/_buying_tabs.html" %}
+  <p class="mb-4 max-w-3xl text-sm text-slate-600">Поставка относится к спецификации. Черновик ничего не проводит. Проведение принимает вес на склад и создаёт долг поставщику. Цена берётся из спецификации.</p>
+  <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <form method="get" class="flex flex-wrap items-end gap-2">
+      <label class="text-sm">Поиск<input name="q" value="{{ q }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+      <label class="text-sm">Поставщик
+        <select name="supplier" class="mt-1 block rounded-md border border-slate-300 px-3 py-2">
+          <option value="">Все</option>
+          {% for row in suppliers %}<option value="{{ row.pk }}" {% if supplier == row.pk|stringformat:"s" %}selected{% endif %}>{{ row.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">Договор
+        <select name="contract" class="mt-1 block rounded-md border border-slate-300 px-3 py-2">
+          <option value="">Все</option>
+          {% for row in contracts %}<option value="{{ row.pk }}" {% if contract == row.pk|stringformat:"s" %}selected{% endif %}>{{ row.number }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">Статус
+        <select name="status" class="mt-1 block rounded-md border border-slate-300 px-3 py-2">
+          <option value="">Все</option>
+          {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">С<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+      <label class="text-sm">По<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+      <button class="btn-ghost">Найти</button>
+    </form>
+    <a class="btn-primary" href="{% url 'shipment_create' %}">Новая поставка</a>
+  </div>
+  <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <table class="data-table">
+      <thead class="sticky top-0 bg-slate-50"><tr>
+        <th>Поставка · поставщик</th>
+        <th>Спецификация</th>
+        <th>Дата</th>
+        <th>Станция</th>
+        <th class="text-right">Вес</th>
+        <th class="text-right">Цена</th>
+        <th>Статус</th>
+        <th>Отправление</th>
+        <th class="text-right"><span class="sr-only">Действия</span></th>
+      </tr></thead>
+      <tbody>
+        {% for shipment in page %}
+          {% url 'shipment_detail' shipment.pk as open_url %}
+          <tr data-href="{{ open_url }}">
+            <td><a class="font-medium text-accent-ink underline" href="{{ open_url }}">№{{ shipment.pk }}</a> <span class="text-slate-600">{{ shipment.order.supplier.name }}</span></td>
+            <td>
+              <a class="font-medium text-accent-ink underline" href="{% url 'purchase_detail' shipment.order.pk %}">
+                {% if shipment.order.specification_number %}№{{ shipment.order.specification_number }}{% else %}Заказ{% endif %}{% if shipment.order.contract %} · {{ shipment.order.contract.number }}{% endif %}
+              </a>
+              <span class="mt-0.5 block text-xs tabular-nums text-slate-500">пришло {{ shipment.ui_percent|pct }}</span>
+            </td>
+            <td>{{ shipment.order.document.effective_date|date:"d/m/Y" }}</td>
+            <td>{{ shipment.departure_station|default:"—" }}{% if shipment.destination_station %} → {{ shipment.destination_station }}{% endif %}</td>
+            <td class="text-right tabular-nums">
+              <span class="block">{{ shipment.quantity|tons }}</span>
+              <span class="block text-xs text-slate-500">{{ shipment.quantity|qty }} кг</span>
+            </td>
+            <td class="text-right tabular-nums">{% if shipment.ui_line %}{{ shipment.ui_line.price|money }} {{ shipment.order.currency }}{% else %}—{% endif %}</td>
+            <td>{% include "ui/_state_chip.html" with status=shipment.status label=shipment.get_status_display %}</td>
+            <td>{% if shipment.departure_date %}{{ shipment.departure_date|date:"d/m/Y" }}{% else %}—{% endif %}</td>
+            <td class="text-right">
+              {% url 'shipment_delete' shipment.pk as delete_url %}
+              {% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить поставку? Если она проведена, вес уйдёт со склада и долг поставщику снимется." %}
+            </td>
+          </tr>
+        {% empty %}<tr><td colspan="9" class="px-3 py-8 text-center text-slate-500">Поставок нет.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "ui/_pagination.html" %}
+{% endblock %}

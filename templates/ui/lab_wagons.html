@@ -1,0 +1,58 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Анализы вагонов — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Лаборатория / Анализы вагонов{% endblock %}
+{% block heading %}Анализы вагонов{% endblock %}
+{% block content %}
+  {% include "ui/_lab_tabs.html" %}
+  <p class="mb-4 max-w-3xl text-sm text-slate-600">Рядом — паспорт поставщика и наш замер. Вагоны принимаются по весу документов; анализ только показывает качество и расхождения с паспортом и ничего не блокирует.</p>
+  <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
+    <div class="flex flex-wrap gap-2">
+      <a href="?shipment={{ shipment_id }}&q={{ q }}" class="badge {% if not only %}badge-accent{% endif %} no-underline">Все {{ total }}</a>
+      {% for tab in tabs %}<a href="?status={{ tab.code }}&shipment={{ shipment_id }}&q={{ q }}" class="badge {% if only == tab.code %}badge-accent{% endif %} no-underline">{{ tab.label }} {{ tab.count }}</a>{% endfor %}
+    </div>
+    <form method="get" class="flex flex-wrap items-end gap-2">
+      <input type="hidden" name="status" value="{{ only }}">
+      <input type="search" name="q" value="{{ q }}" placeholder="Номер вагона" class="field-input w-44">
+      <select name="shipment" class="field-input w-48" onchange="this.form.submit()">
+        <option value="">Все поставки</option>
+        {% for row in shipments %}<option value="{{ row.pk }}" {% if shipment_id == row.pk|stringformat:"s" %}selected{% endif %}>Поставка №{{ row.pk }}</option>{% endfor %}
+      </select>
+      <button class="btn-ghost">Найти</button>
+    </form>
+  </div>
+  <div class="card overflow-x-auto">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Вагон</th><th>Поставка</th><th>Пшеница</th>
+          {% for column in columns %}<th class="text-right" title="{{ column.name }}, норма {{ column.norm }} {{ column.unit }}">{{ column.name }}<span class="block text-xs font-normal text-slate-500">{{ column.norm }} {{ column.unit }}</span></th>{% endfor %}
+          <th>Оценка</th><th>Кто, когда</th><th><span class="sr-only">Действия</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          {% url 'lab_wagon' row.shipment.pk row.wagon.wagon_number as open_url %}
+          <tr data-href="{{ open_url }}">
+            <td class="whitespace-nowrap font-semibold">{{ row.wagon.wagon_number }}{% if row.wagon.waybill %}<span class="block text-xs font-normal text-slate-500">СМГС {{ row.wagon.waybill }}</span>{% endif %}</td>
+            <td><a class="underline" href="{% url 'shipment_detail' row.shipment.pk %}">Поставка №{{ row.shipment.pk }}</a><span class="block text-xs text-slate-500">{{ row.shipment.order.supplier.name }}</span></td>
+            <td class="text-slate-600">{{ row.wheat }}</td>
+            {% for cell in row.cells %}
+              <td class="text-right tabular-nums {% if cell.mark == 'bad' %}bg-red-50 font-semibold text-red-700{% elif cell.mark == 'warn' %}bg-amber-50 font-semibold text-amber-800{% endif %}">
+                {% if cell.value is not None %}{{ cell.value|decimals:cell.places }}{% else %}—{% endif %}
+                <span class="block text-xs font-normal text-slate-500">пасп. {% if cell.passport is not None %}{{ cell.passport|decimals:cell.places }}{% else %}—{% endif %}</span>
+              </td>
+            {% endfor %}
+            <td><span class="badge badge-{{ row.status.kind }}">{{ row.status.label }}</span></td>
+            <td class="whitespace-nowrap text-sm text-slate-600">{% if row.analysis %}{{ row.analysis.analyst.get_full_name|default:row.analysis.analyst.get_username|default:"—" }}<span class="block text-xs">{{ row.analysis.analysed_on|date:"d/m/Y" }}</span>{% else %}—{% endif %}</td>
+            <td class="text-right"><a class="{% if row.analysis %}btn-ghost{% else %}btn-primary{% endif %}" href="{{ open_url }}">{% if row.analysis %}Открыть{% else %}Анализ{% endif %}</a></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="{{ columns|length|add:6 }}" class="px-3 py-10 text-center text-slate-500">Вагонов нет. Номера вагонов вносятся в карточке поставки.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "ui/_pagination.html" %}
+  <p class="mt-3 text-sm text-slate-600">Нормы — для пшеницы 3 класса. <span class="rounded bg-red-50 px-1 text-red-700">Красным</span> — вне нормы, <span class="rounded bg-amber-50 px-1 text-amber-800">жёлтым</span> — отличается от паспорта больше допуска. Паспорт вносится один на поставку: «Поставка» → «Паспорт качества».</p>
+{% endblock %}

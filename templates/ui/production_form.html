@@ -1,0 +1,88 @@
+{% extends "ui/shell.html" %}
+{% load static ui_format %}
+{% block title %}{% if report %}Выпуск {{ report.document.number }}{% else %}Выпуск за день{% endif %} — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Производство / {% if report %}{{ report.document.number }}{% else %}Выпуск{% endif %}{% endblock %}
+{% block heading %}{% if report %}Выпуск {{ report.document.number }} от {{ report.document.effective_date|date:"d/m/Y" }}{% else %}Выпуск за день{% endif %}{% endblock %}
+{% block content %}
+  {% if report %}
+    {% url 'production_list' as close_url %}
+    {% if locked %}
+      {% include "ui/_doc_bar.html" with form_id="" state=state close_url=close_url note=locked %}
+    {% else %}
+      {% include "ui/_doc_bar.html" with form_id="output-form" state=state close_url=close_url post_confirm="Провести выпуск заново? Продукция и пустые мешки пересчитаются." %}
+    {% endif %}
+  {% else %}
+    <p class="mb-4 max-w-3xl text-sm text-slate-600">Напишите продукт (например «барс») и выберите из подсказок, затем сколько мешков расфасовано. Отруби, сечку и чан — в килограммах. Килограммы посчитаются сами, пустые мешки спишутся со склада при проведении.</p>
+  {% endif %}
+  {% if error %}<div class="mb-4 max-w-4xl rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">{{ error|friendly }}</div>{% endif %}
+  <form method="post" id="output-form" class="space-y-4">
+    {% csrf_token %}
+    <fieldset class="space-y-4" {% if locked %}disabled{% endif %}>
+    <div class="card flex flex-wrap items-end gap-4 p-4">
+      <label class="text-sm font-medium">Дата выпуска
+        <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="effective_date" value="{{ effective_date|date:'d/m/Y' }}" required class="field-input w-48">
+      </label>
+      <label class="min-w-64 flex-1 text-sm font-medium">Комментарий
+        <input name="note" value="{{ note }}" placeholder="Например: смена Мамытова Р." class="field-input">
+      </label>
+    </div>
+
+    <div class="card overflow-hidden">
+      <div class="card-head">
+        <h2 class="text-base font-semibold">Что расфасовано</h2>
+        <button type="button" class="btn-ghost" data-add-row="output-lines">{% icon "plus" "h-4 w-4" %}Строка</button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="entry-table" id="output-lines" data-lines="catalog-info">
+          <thead>
+            <tr><th class="w-10 text-right">№</th><th>Продукт</th><th class="w-44">Количество</th><th class="w-24"></th><th class="w-32 text-right">Вес</th><th class="w-10"></th></tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <td class="text-right text-slate-400" data-n>{{ forloop.counter }}</td>
+                <td>
+                  <input name="product" value="{{ row.product }}" list="products" autocomplete="off" placeholder="Начните писать: барс, мариям, отруби…" class="cell-input{% if row.error %} is-error{% endif %}">
+                  <span class="mt-0.5 block text-xs text-slate-500" data-stock></span>
+                  {% if row.error %}<span class="mt-0.5 block text-xs text-red-700" data-error>{{ row.error }}</span>{% endif %}
+                </td>
+                <td><input name="count" value="{{ row.count }}" inputmode="decimal" autocomplete="off" class="cell-input num"></td>
+                <td class="text-sm text-slate-500" data-unit></td>
+                <td class="text-right text-sm font-semibold tabular-nums" data-kg></td>
+                <td><button type="button" class="rounded p-2 text-slate-400 hover:bg-slate-100 hover:text-red-700" data-remove title="Убрать строку">{% icon "x" "h-4 w-4" %}</button></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr class="border-t border-line bg-slate-50 font-semibold">
+              <td></td><td class="px-2 py-3">Итого</td><td class="px-2 py-3 text-right tabular-nums" data-total-sacks>0</td><td class="px-2 py-3 text-sm text-slate-500">меш.</td><td class="px-2 py-3 text-right tabular-nums"><span data-total-kg>0</span> кг</td><td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <datalist id="products">{% for product in catalog.products %}<option value="{{ product.name }}">{{ product.sku }}</option>{% endfor %}</datalist>
+    </div>
+
+    {% if not locked %}
+    <div class="flex flex-wrap gap-2">
+      <button name="action" value="post" class="btn-primary min-h-12 px-6 text-base" data-confirm="{% if report %}Провести выпуск заново? Продукция и пустые мешки пересчитаются.{% else %}Провести выпуск? Продукция встанет на склад, пустые мешки спишутся.{% endif %}">{% icon "check" "h-5 w-5" %}{% if report %}Провести и закрыть{% else %}Провести выпуск{% endif %}</button>
+      <a href="{% url 'production_list' %}" class="btn-ghost min-h-12">{% if report %}Закрыть{% else %}Отмена{% endif %}</a>
+    </div>
+    {% endif %}
+    </fieldset>
+  </form>
+  {% if report %}
+    <div class="card mt-4 max-w-xl">
+      <div class="card-head"><h2 class="text-base font-semibold">Списаны пустые мешки</h2></div>
+      <ul class="divide-y divide-slate-100 text-sm">
+        {% for move in sacks_used %}
+          <li class="flex justify-between gap-3 px-4 py-2"><span>{{ move.product.name }}</span><span class="tabular-nums">{{ move.qty_delta|qty }} шт</span></li>
+        {% empty %}
+          <li class="px-4 py-3 text-slate-500">Мешки не списывались: у продуктов не указан пустой мешок.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+  {{ catalog_info|json_script:"catalog-info" }}
+  <script src="{% static 'js/lines.js' %}" defer></script>
+{% endblock %}

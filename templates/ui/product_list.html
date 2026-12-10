@@ -1,0 +1,60 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Товары — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Справочники / Товары{% endblock %}
+{% block heading %}Товары{% endblock %}
+{% block content %}
+  <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <form method="get" class="flex flex-wrap items-end gap-2">
+      <label class="text-sm">Поиск<input name="q" value="{{ q }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
+      <label class="text-sm">Тип
+        <select name="category" class="mt-1 block rounded-md border border-slate-300 px-3 py-2">
+          <option value="">Все</option>
+          {% for row in categories %}<option value="{{ row.pk }}" {% if category == row.pk|stringformat:"s" %}selected{% endif %}>{{ row.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">Состояние
+        <select name="active" class="mt-1 block rounded-md border border-slate-300 px-3 py-2">
+          <option value="">Все</option>
+          <option value="1" {% if active == "1" %}selected{% endif %}>Активные</option>
+          <option value="0" {% if active == "0" %}selected{% endif %}>Отключённые</option>
+        </select>
+      </label>
+      <button class="btn-ghost">Найти</button>
+    </form>
+    <a class="btn-primary" href="{% url 'product_create' %}">Добавить товар</a>
+  </div>
+  <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
+    <table class="min-w-full text-sm">
+      <thead class="sticky top-0 bg-slate-50 text-left text-slate-500">
+        <tr>
+          <th class="px-3 py-2 font-medium">Код</th>
+          <th class="px-3 py-2 font-medium">Название</th>
+          <th class="px-3 py-2 font-medium">Тип</th>
+          <th class="px-3 py-2 font-medium">Как учитывается</th>
+          <th class="px-3 py-2 font-medium">Единица</th>
+          <th class="px-3 py-2 font-medium">Фасовка</th>
+          <th class="px-3 py-2 font-medium">Состояние</th>
+          <th class="px-3 py-2"><span class="sr-only">Действия</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for product in page %}
+          <tr class="border-t border-slate-100" data-href="{% url 'product_detail' product.pk %}">
+            <td class="px-3 py-2">{{ product.sku }}</td>
+            <td class="px-3 py-2"><a class="underline" href="{% url 'product_detail' product.pk %}">{{ product.name }}</a></td>
+            <td class="px-3 py-2">{{ product.category.name|default:"—" }}</td>
+            <td class="px-3 py-2 text-slate-600">{{ product.get_kind_display }}</td>
+            <td class="px-3 py-2">{{ product.unit|unit }}</td>
+            <td class="px-3 py-2">{{ product.pack_label|default:"—" }}</td>
+            <td class="px-3 py-2">{% if product.active %}Активен{% else %}Отключён{% endif %}</td>
+            <td class="px-3 py-2 text-right">{% url 'product_detail' product.pk as open_url %}{% url 'product_edit' product.pk as edit_url %}{% url 'product_delete' product.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url edit=edit_url delete=delete_url confirm="Удалить товар? Если по нему уже есть документы (закупки, продажи, выпуск), удалить не получится — его можно только отключить." %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" class="px-3 py-8 text-center text-slate-500">Товаров нет.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "ui/_pagination.html" %}
+{% endblock %}

@@ -1,4 +1,5 @@
 {
-    "workbench.colorTheme": "Default Light+",
-    "window.autoDetectColorScheme": true
+    "workbench.colorTheme": "Light+",
+    "window.autoDetectColorScheme": true,
+    "python.terminal.useEnvFile": true
 }

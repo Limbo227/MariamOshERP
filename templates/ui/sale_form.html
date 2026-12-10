@@ -1,0 +1,134 @@
+{% extends "ui/shell.html" %}
+{% load static ui_format %}
+{% block title %}{% if sale %}Продажа {{ sale.document.number }}{% else %}Продажа{% endif %} — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Продажи / {% if sale %}{{ sale.document.number }}{% else %}Новая{% endif %}{% endblock %}
+{% block heading %}{% if sale %}Продажа {{ sale.document.number }} от {{ sale.document.effective_date|date:"d/m/Y" }}{% else %}Продажа и отгрузка{% endif %}{% endblock %}
+{% block content %}
+  {% if sale %}
+    {% url 'sale_list' as close_url %}
+    {% if locked %}
+      {% include "ui/_doc_bar.html" with form_id="" state=state print_url=print_url close_url=close_url note=locked %}
+    {% else %}
+      {% include "ui/_doc_bar.html" with form_id="sale-form" state=state print_url=print_url close_url=close_url post_confirm="Провести продажу заново? Старая отгрузка и оплата этой продажи заменятся новыми." %}
+    {% endif %}
+  {% else %}
+    <p class="mb-4 max-w-3xl text-sm text-slate-600">Одна запись: товар уходит со склада, оплата — в кассу, остаток — в долг покупателя. Товар пишите и выбирайте из подсказок; цена подставится по последней продаже, её можно изменить.</p>
+  {% endif %}
+  {% if sale and unshipped and not locked %}<p class="mb-4 max-w-4xl rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">По этой продаже отгрузки со склада ещё нет: её завели до формы продажи. При проведении товар отгрузится со склада — без остатка продажа не проведётся.</p>{% endif %}
+  {% if error %}<div class="mb-4 max-w-4xl rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">{{ error|friendly }}</div>{% endif %}
+  <form method="post" id="sale-form" class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+    {% csrf_token %}
+    <fieldset class="contents" {% if locked %}disabled{% endif %}>
+    <div class="min-w-0 space-y-4">
+      <div class="card p-4">
+        <div class="flex flex-wrap items-end gap-4">
+          <label class="min-w-72 flex-1 text-sm font-medium">Покупатель <span class="text-red-600">*</span>
+            <select name="customer" required class="field-input" hx-get="{% url 'sale_customer' %}" hx-target="#customer-box" hx-trigger="change">
+              <option value="">— выберите —</option>
+              {% for customer in customers %}<option value="{{ customer.pk }}" {% if form.customer == customer.pk|stringformat:"s" %}selected{% endif %}>{{ customer.name }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="text-sm font-medium">Дата
+            <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="effective_date" value="{{ form.effective_date|date:'d/m/Y' }}" required class="field-input w-44">
+          </label>
+        </div>
+        <div id="customer-box" class="mt-4 border-t border-line pt-4">{% include "ui/_customer_position.html" %}</div>
+      </div>
+
+      <div class="card overflow-hidden">
+        <div class="card-head">
+          <h2 class="text-base font-semibold">Товары</h2>
+          <button type="button" class="btn-ghost" data-add-row="sale-lines">{% icon "plus" "h-4 w-4" %}Строка</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="entry-table" id="sale-lines" data-lines="catalog-info">
+            <thead>
+              <tr><th class="w-10 text-right">№</th><th>Товар</th><th class="w-28">Количество</th><th class="w-14"></th><th class="w-32">Цена, сом</th><th class="w-28 text-right">Сумма</th><th class="w-10"></th></tr>
+            </thead>
+            <tbody>
+              {% for row in rows %}
+                <tr>
+                  <td class="text-right text-slate-400" data-n>{{ forloop.counter }}</td>
+                  <td>
+                    <input name="product" value="{{ row.product }}" list="products" autocomplete="off" placeholder="Начните писать: барс, элита, отруби…" class="min-w-64 cell-input{% if row.error %} is-error{% endif %}">
+                    <span class="mt-0.5 block text-xs text-slate-500" data-stock></span>
+                    {% if row.error %}<span class="mt-0.5 block text-xs text-red-700" data-error>{{ row.error }}</span>{% endif %}
+                  </td>
+                  <td><input name="count" value="{{ row.count }}" inputmode="decimal" autocomplete="off" class="cell-input num"></td>
+                  <td class="text-sm text-slate-500" data-unit></td>
+                  <td><input name="price" value="{{ row.price }}" inputmode="decimal" autocomplete="off" class="cell-input num"{% if row.price %} data-touched="1"{% endif %}></td>
+                  <td class="text-right font-semibold tabular-nums" data-amount></td>
+                  <td><button type="button" class="rounded p-2 text-slate-400 hover:bg-slate-100 hover:text-red-700" data-remove title="Убрать строку">{% icon "x" "h-4 w-4" %}</button></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              <tr class="border-t border-line bg-slate-50 font-semibold">
+                <td></td><td class="px-2 py-3">Итого <span class="font-normal text-slate-500">· <span data-total-sacks>0</span> меш., <span data-total-kg>0</span> кг</span></td><td colspan="3"></td><td class="px-2 py-3 text-right tabular-nums" data-total-sum>0</td><td></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <datalist id="products">{% for product in catalog.products %}<option value="{{ product.name }}">{{ product.sku }}</option>{% endfor %}</datalist>
+      </div>
+
+      <div class="card grid gap-4 p-4 sm:grid-cols-3">
+        <label class="text-sm font-medium">Водитель
+          <input name="driver" value="{{ form.driver }}" class="field-input" placeholder="если забирает не сам покупатель">
+        </label>
+        <label class="text-sm font-medium">Госномер машины
+          <input name="vehicle" value="{{ form.vehicle }}" class="field-input" placeholder="02 KG 418 AKM">
+        </label>
+        <label class="text-sm font-medium">Комментарий
+          <input name="note" value="{{ form.note }}" class="field-input">
+        </label>
+      </div>
+    </div>
+
+    <div class="space-y-4">
+      <div class="card p-4">
+        <h2 class="mb-3 text-base font-semibold">Оплата</h2>
+        <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
+          <dt class="text-slate-500">Сумма продажи</dt><dd class="text-right font-semibold tabular-nums"><span data-total-sum>0</span> сом</dd>
+        </dl>
+        <label class="mt-3 block text-sm font-medium">Оплачено сейчас
+          <span class="mt-1 flex gap-2">
+            <input id="paid" name="paid" value="{{ form.paid }}" inputmode="decimal" autocomplete="off" placeholder="0" class="cell-input num" data-debt="{% if debt_base is not None %}{{ debt_base|stringformat:'s' }}{% else %}{{ position.debt|default:0|stringformat:'s' }}{% endif %}">
+            <button type="button" class="btn-ghost whitespace-nowrap" data-pay-all>Всё</button>
+          </span>
+        </label>
+        <fieldset class="mt-3">
+          <legend class="text-sm font-medium">Куда пришли деньги</legend>
+          <div class="mt-1 grid gap-1.5" data-pay-method>
+            {% for value, label in methods %}
+              <label class="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 text-sm has-[:checked]:border-accent has-[:checked]:bg-accent-soft">
+                <input type="radio" name="method" value="{{ value }}" class="h-4 w-4 accent-[var(--color-accent)]" {% if form.method == value %}checked{% endif %}>
+                {% if value == "CASH" %}Наличными в кассу{% elif value == "QR" %}QR — на счёт Мбанк{% else %}Перевод на счёт Мбанк{% endif %}
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <label class="mt-3 block text-sm font-medium">Касса или счёт
+          <select name="account" class="field-input">
+            {% for account in accounts %}<option value="{{ account.pk }}" data-kind="{{ account.kind }}" {% if form.account == account.pk|stringformat:"s" %}selected{% endif %}>{{ account.name }}</option>{% endfor %}
+          </select>
+        </label>
+        {% if not has_cash %}<p class="mt-2 text-xs text-amber-800">Кассы пока нет — наличные некуда принять. <a class="underline" href="{% url 'account_create' 'CASH' %}">Добавить кассу</a></p>{% endif %}
+        <dl class="mt-4 grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 border-t border-line pt-3 text-sm">
+          <dt class="text-slate-500">В долг (под реализацию)</dt><dd class="text-right font-semibold tabular-nums"><span data-credit>0</span> сом</dd>
+          <dt class="font-semibold">Долг после продажи</dt><dd class="text-right font-semibold tabular-nums"><span data-debt-after>0</span> сом</dd>
+        </dl>
+      </div>
+      {% if sale %}
+        {% if not locked %}<button name="action" value="post" class="btn-primary min-h-12 w-full text-base" data-confirm="Провести продажу заново? Старая отгрузка и оплата этой продажи заменятся новыми.">{% icon "check" "h-5 w-5" %}Провести и закрыть</button>{% endif %}
+        <a href="{{ print_url }}" class="btn-ghost w-full">{% icon "print" "h-4 w-4" %}Накладная</a>
+      {% else %}
+        <button class="btn-primary min-h-12 w-full text-base" data-confirm="Провести продажу? Товар уйдёт со склада, оплата — в кассу, остаток — в долг покупателя.">{% icon "print" "h-5 w-5" %}Провести и открыть накладную</button>
+        <a href="{% url 'sale_list' %}" class="btn-ghost w-full">Отмена</a>
+      {% endif %}
+    </div>
+    </fieldset>
+  </form>
+  {{ catalog_info|json_script:"catalog-info" }}
+  <script src="{% static 'js/lines.js' %}" defer></script>
+{% endblock %}

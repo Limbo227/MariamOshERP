@@ -1,0 +1,299 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Обзор — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}Главная{% endblock %}
+{% block heading %}Обзор{% endblock %}
+{% block content %}
+  <p class="text-sm text-slate-600">
+    {% if organization %}{{ organization.legal_name }}. <a class="underline" href="{% url 'company' %}">Карточка организации</a>{% else %}<a class="underline" href="{% url 'company' %}">Создайте карточку организации</a>, иначе документы не проводятся.{% endif %}
+    <a class="underline" href="{% url 'product_list' %}">Номенклатура</a>
+  </p>
+
+  {% with d=director %}
+  <section class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-label="Сегодня">
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Выпуск муки сегодня</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ d.output_today.tons|decimals:1 }} <span class="text-sm font-normal text-slate-500">т</span></p>
+      <p class="text-xs text-slate-500">{{ d.output_today.bags }} мешков · за месяц {{ d.output_month.tons|decimals:1 }} т</p>
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'production_list' %}">Выпуск за день →</a>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Продажи сегодня</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ d.sales_today.amount|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      <p class="text-xs text-slate-500">{{ d.sales_today.count }} накладных · за месяц {{ d.sales_month.amount|money }} сом</p>
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'sale_list' %}">Продажи →</a>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Деньги пришли сегодня</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ d.money_today.in|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      <p class="text-xs text-slate-500">касса и банк, без переводов между своими счетами</p>
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'cash_book' %}">Кассовая книга →</a>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Деньги ушли сегодня</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ d.money_today.out|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      <p class="text-xs text-slate-500">расходы, оплаты, подотчёт; сдача в банк не считается</p>
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'finance_home' %}">Журнал денег →</a>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Нам должны покупатели</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ d.customer_debt.amount|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      <p class="text-xs text-slate-500">{{ d.customer_debt.count }} покупателей</p>
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'customer_debts' %}">Покупатели и долги →</a>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Мы должны поставщикам</h2>
+      {% for row in d.payables %}<p class="mt-1 text-lg font-semibold tabular-nums">{{ row.amount|money }} <span class="text-sm font-normal text-slate-500">{{ row.currency }}</span></p>{% empty %}<p class="mt-1 text-lg font-semibold">—</p>{% endfor %}
+      {% if d.advances %}<p class="text-xs text-slate-500">аванс: {% for row in d.advances %}{{ row.amount|money }} {{ row.currency }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      <a class="mt-2 inline-block text-sm underline" href="{% url 'report_suppliers' %}">Долги и авансы →</a>
+    </article>
+  </section>
+  <section class="mt-4 grid gap-4 lg:grid-cols-2">
+    <div class="card overflow-x-auto">
+      <h2 class="flex items-center justify-between p-3 text-base font-semibold">Деньги на счетах <span class="text-xs font-normal text-slate-500">каждая валюта отдельно</span></h2>
+      <table class="data-table">
+        <thead><tr><th>Счёт</th><th>Тип</th><th class="text-right">Остаток</th></tr></thead>
+        <tbody>
+          {% for row in d.accounts %}
+            <tr data-href="{% url 'cash_book' %}?account={{ row.account.pk }}"><td>{{ row.account.name }}</td><td>{{ row.account.get_kind_display }}</td><td class="text-right font-semibold tabular-nums">{{ row.balance|money }} {{ row.account.currency }}</td></tr>
+          {% empty %}<tr><td colspan="3" class="px-3 py-6 text-center text-slate-500">Счетов нет.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2 class="p-3 text-base font-semibold">Требует внимания</h2>
+      <ul class="divide-y divide-line">
+        {% for item in d.attention %}
+          <li class="flex items-start gap-3 px-3 py-2">
+            <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full {% if item.level == 'bad' %}bg-red-600{% else %}bg-amber-500{% endif %}"></span>
+            <div class="min-w-0 flex-1"><p class="text-sm font-medium">{{ item.title }}</p><p class="text-xs text-slate-500">{{ item.note }}</p></div>
+            <a class="btn-ghost" href="{{ item.url }}">Открыть</a>
+          </li>
+        {% empty %}
+          <li class="px-3 py-6 text-center text-sm text-slate-500">Всё в порядке.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+  {% endwith %}
+
+  <section class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Показатели">
+    <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 class="text-sm text-slate-500"><a class="no-underline hover:underline" href="{% url 'party_list' %}?role=supplier&active=1">Активные поставщики</a></h2>
+      <p class="mt-2 text-2xl font-semibold tabular-nums">{{ supplier_count }}</p>
+    </article>
+    <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 class="text-sm text-slate-500">Проведённые закупки</h2>
+      <p class="mt-2 text-2xl font-semibold tabular-nums">{{ purchase_count }}</p>
+      <p class="mt-1 text-xs text-slate-500">Без отменённых</p>
+    </article>
+    <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 class="text-sm text-slate-500"><a class="no-underline hover:underline" href="{% url 'shipment_list' %}?status=DRAFT">Поставки в пути (черновики)</a></h2>
+      <p class="mt-2 text-2xl font-semibold tabular-nums">{{ shipments_in_transit }}</p>
+    </article>
+    <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 class="text-sm text-slate-500">Проведённые поставки</h2>
+      <p class="mt-2 text-2xl font-semibold tabular-nums">{{ shipments_posted }}</p>
+    </article>
+    <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 class="text-sm text-slate-500"><a class="no-underline hover:underline" href="{% url 'finance_home' %}">Деньги на счетах</a></h2>
+      {% if money %}
+        <ul class="mt-2 space-y-1">
+          {% for row in money %}
+            <li class="text-lg font-semibold tabular-nums">{{ row.amount|money }} <span class="text-sm font-medium text-slate-500">{{ row.currency }}</span></li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="mt-2 text-sm text-slate-500">Счета пусты</p>
+      {% endif %}
+    </article>
+    <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 class="text-sm text-slate-500"><a class="no-underline hover:underline" href="{% url 'stock_list' %}">Остатки на складе</a></h2>
+      {% if stock %}
+        <ul class="mt-2 space-y-1">
+          {% for row in stock %}
+            <li class="text-lg font-semibold tabular-nums">{{ row.quantity|qty }} {{ row.label }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="mt-2 text-sm text-slate-500">Нет остатков</p>
+      {% endif %}
+    </article>
+    <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 class="text-sm text-slate-500"><a class="no-underline hover:underline" href="{% url 'report_suppliers' %}">Долг поставщикам</a></h2>
+      {% if payables %}
+        <ul class="mt-2 space-y-1">
+          {% for row in payables %}
+            <li class="text-lg font-semibold tabular-nums">{{ row.amount|money }} <span class="text-sm font-medium text-slate-500">{{ row.currency }}</span></li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="mt-2 text-sm text-slate-500">Нет открытого долга</p>
+      {% endif %}
+    </article>
+    <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 class="text-sm text-slate-500"><a class="no-underline hover:underline" href="{% url 'report_suppliers' %}">Авансы поставщикам</a></h2>
+      {% if advances %}
+        <ul class="mt-2 space-y-1">
+          {% for row in advances %}
+            <li class="text-lg font-semibold tabular-nums">{{ row.amount|money }} <span class="text-sm font-medium text-slate-500">{{ row.currency }}</span></li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="mt-2 text-sm text-slate-500">Нет авансов</p>
+      {% endif %}
+    </article>
+  </section>
+
+  <section class="mt-8">
+    <h2 class="text-base font-semibold">Последние закупки</h2>
+    <div class="mt-3 max-h-[28rem] overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <table class="min-w-full border-collapse text-sm">
+        <caption class="sr-only">Последние закупки</caption>
+        <thead class="sticky top-0 bg-slate-50 text-left text-slate-500">
+          <tr>
+            <th class="px-3 py-2 font-medium">Номер</th>
+            <th class="px-3 py-2 font-medium">Поставщик</th>
+            <th class="px-3 py-2 font-medium">Договор / спецификация</th>
+            <th class="px-3 py-2 font-medium">Дата</th>
+            <th class="px-3 py-2 text-right font-medium">Плановая сумма</th>
+            <th class="px-3 py-2 font-medium">Валюта</th>
+            <th class="px-3 py-2 font-medium">Состояние</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for order in recent_purchases %}
+            <tr class="border-t border-slate-100">
+              <td class="whitespace-nowrap px-3 py-2"><a class="underline" href="{% url 'purchase_detail' order.pk %}">{{ order.document.number }}</a></td>
+              <td class="px-3 py-2">{{ order.supplier.name }}</td>
+              <td class="px-3 py-2">
+                {% if order.contract_id %}{{ order.contract.number }} / {{ order.specification_number }}{% else %}—{% endif %}
+              </td>
+              <td class="whitespace-nowrap px-3 py-2">{{ order.document.effective_date|date:"d/m/Y" }}</td>
+              <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ order.planned|money }}</td>
+              <td class="px-3 py-2">{{ order.currency }}</td>
+              <td class="px-3 py-2">
+                {% if order.is_reversed %}
+                  <span class="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">Отменена</span>
+                {% else %}
+                  <span class="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900">{{ order.document.get_state_display }}</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="7" class="px-3 py-8 text-center text-slate-500">Пока нет закупок.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="mt-8">
+    <h2 class="text-base font-semibold">Входящие поставки</h2>
+    <div class="mt-3 max-h-[28rem] overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <table class="min-w-full border-collapse text-sm">
+        <caption class="sr-only">Входящие поставки</caption>
+        <thead class="sticky top-0 bg-slate-50 text-left text-slate-500">
+          <tr>
+            <th class="px-3 py-2 font-medium">Вагон</th>
+            <th class="px-3 py-2 font-medium">Поставщик</th>
+            <th class="px-3 py-2 font-medium">Спецификация</th>
+            <th class="px-3 py-2 text-right font-medium">Отправлено</th>
+            <th class="px-3 py-2 font-medium">Статус</th>
+            <th class="px-3 py-2 font-medium">Отправление / прибытие</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for shipment in incoming_shipments %}
+            <tr class="border-t border-slate-100">
+              <td class="whitespace-nowrap px-3 py-2"><a class="underline" href="{% url 'shipment_detail' shipment.pk %}">{% if shipment.wagon_number %}{{ shipment.wagon_number }}{% else %}Открыть{% endif %}</a></td>
+              <td class="px-3 py-2">{{ shipment.order.supplier.name }}</td>
+              <td class="px-3 py-2">
+                {% if shipment.order.contract_id %}
+                  {{ shipment.order.contract.number }} / {{ shipment.order.specification_number }}
+                {% else %}
+                  Закупка {{ shipment.order.document.number }}
+                {% endif %}
+              </td>
+              <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                {{ shipment.quantity|qty }}{% if shipment.unit_count == 1 %} {{ shipment.unit|unit }}{% endif %}
+              </td>
+              <td class="px-3 py-2">
+                {% if shipment.status == "IN_TRANSIT" %}
+                  <span class="inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">{{ shipment.get_status_display }}</span>
+                {% elif shipment.status == "AT_CUSTOMS" %}
+                  <span class="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-950">{{ shipment.get_status_display }}</span>
+                {% elif shipment.status == "ARRIVED" %}
+                  <span class="inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-900">{{ shipment.get_status_display }}</span>
+                {% else %}
+                  <span class="inline-flex rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700">{{ shipment.get_status_display }}</span>
+                {% endif %}
+              </td>
+              <td class="whitespace-nowrap px-3 py-2">
+                {{ shipment.departure_date|date:"d/m/Y" }}
+                {% if shipment.arrival_date %} / {{ shipment.arrival_date|date:"d/m/Y" }}{% else %} / ожидается{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="6" class="px-3 py-8 text-center text-slate-500">Нет непроведённых поставок.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="mt-8">
+    <h2 class="text-base font-semibold">Последние приёмки и оплаты</h2>
+    <div class="mt-3 max-h-[28rem] overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <table class="min-w-full border-collapse text-sm">
+        <caption class="sr-only">Последние приёмки и оплаты</caption>
+        <thead class="sticky top-0 bg-slate-50 text-left text-slate-500">
+          <tr>
+            <th class="px-3 py-2 font-medium">Дата</th>
+            <th class="px-3 py-2 font-medium">Документ</th>
+            <th class="px-3 py-2 font-medium">Контрагент</th>
+            <th class="px-3 py-2 font-medium">Содержание</th>
+            <th class="px-3 py-2 font-medium">Состояние</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for operation in recent_operations %}
+            <tr class="border-t border-slate-100">
+              <td class="whitespace-nowrap px-3 py-2">{{ operation.date|date:"d/m/Y" }}</td>
+              <td class="whitespace-nowrap px-3 py-2"><a class="underline" href="{{ operation.url }}">{{ operation.kind }} {{ operation.number }}</a></td>
+              <td class="px-3 py-2">{{ operation.party }}</td>
+              <td class="px-3 py-2">
+                {% if operation.mode == "money" %}
+                  <span class="tabular-nums">{{ operation.amount|money }} {{ operation.currency }}</span>
+                  · {{ operation.place }}
+                {% elif operation.mixed %}
+                  несколько позиций · {{ operation.place }}
+                {% elif operation.quantity %}
+                  <span class="tabular-nums">{{ operation.quantity|qty }} {{ operation.unit|unit }}</span>
+                  · {{ operation.place }}
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td class="px-3 py-2">
+                {% if operation.reversed %}
+                  <span class="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">Отменён</span>
+                {% else %}
+                  <span class="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900">Проведён</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="5" class="px-3 py-8 text-center text-slate-500">Пока нет проведённых приёмок и оплат поставщикам.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

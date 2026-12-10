@@ -1,0 +1,146 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}{{ order.document.number }} — Мариам-Ош ERP{% endblock %}
+{% block breadcrumb %}{% if order.contract_id %}Пшеница / Договор {{ order.contract.number }}{% else %}Закупка товаров{% endif %} / {{ order.document.number }}{% endblock %}
+{% block heading %}{% if order.contract_id %}Спецификация №{{ order.specification_number }} · договор {{ order.contract.number }}{% else %}Заказ {{ order.document.number }}{% endif %}{% if reversed %} <span class="chip bg-red-100 align-middle text-red-800">Отменена</span>{% endif %}{% endblock %}
+{% block content %}
+  {% include "ui/_buying_tabs.html" %}
+  {% if reversed %}
+    {% include "ui/_doc_bar.html" with form_id="" state=state close_url=back_url note="Документ отменён и остаётся в журнале. Изменить его нельзя." %}
+  {% else %}
+    {% include "ui/_doc_bar.html" with form_id="purchase-form" state=state close_url=back_url post_label="Сохранить и закрыть" post_confirm="Сохранить изменения? Склад и долг от этого не меняются." %}
+  {% endif %}
+  <div class="card mb-4 max-w-3xl">
+    <form method="post" id="purchase-form" class="space-y-4 p-5">
+      {% csrf_token %}
+      <fieldset class="space-y-4" {% if reversed %}disabled{% endif %}>
+        {% include "ui/_form_fields.html" %}
+      </fieldset>
+      {% if not reversed %}
+        <div class="flex flex-wrap gap-2">
+          <button name="action" value="post" class="btn-primary" data-confirm="Сохранить изменения? Склад и долг от этого не меняются.">Сохранить и закрыть</button>
+          <a class="btn-ghost" href="{{ back_url }}">Закрыть</a>
+        </div>
+      {% endif %}
+    </form>
+  </div>
+  <div class="mb-4 flex flex-wrap items-center gap-2">
+    {% if order.operational_status == "COMPLETED" %}
+      <p class="text-sm text-slate-600">{% if order.contract_id %}Спецификация выполнена. Новую поставку добавить нельзя.{% else %}Заказ выполнен. Новую приёмку провести нельзя.{% endif %} Верните в работу, если партия ещё не закрыта.</p>
+    {% elif order.contract_id %}
+      <a class="btn-primary" href="{% url 'shipment_create' %}?order={{ order.pk }}">Добавить поставку</a>
+    {% elif not posted_shipments %}
+      <a class="btn-primary" href="{% url 'receipt_create' %}?supplier={{ order.supplier_id }}&order={{ order.pk }}">Принять товар</a>
+    {% endif %}
+    <a class="btn-ghost" href="{% url 'payment_create' %}?supplier={{ order.supplier_id }}">Оплатить поставщику</a>
+  </div>
+  <form method="post" action="{% url 'specification_status' order.pk %}" class="mb-4 flex flex-wrap items-center gap-2">
+    {% csrf_token %}
+    {% include "ui/_state_chip.html" with status=order.operational_status label=order.get_operational_status_display %}
+    <span class="text-sm text-slate-600">Исполнение {{ order.ui_percent|pct }}. Закрытие не меняет склад и долг.{% if order.contract_id %} Допуск {{ order.tolerance_percent|qty }}%.{% endif %}</span>
+    {% if order.operational_status == "COMPLETED" %}
+      <button name="action" value="reopen" class="btn-ghost">Вернуть в работу</button>
+    {% elif order.contract_id %}
+      <button name="action" value="complete" class="btn-ghost" data-confirm="Отметить спецификацию выполненной? Новую поставку добавить будет нельзя. Склад и долг не изменятся.">Выполнено</button>
+    {% else %}
+      <button name="action" value="complete" class="btn-ghost" data-confirm="Отметить заказ выполненным? Новую приёмку провести будет нельзя. Склад и долг не изменятся.">Выполнено</button>
+    {% endif %}
+  </form>
+  <dl class="mb-6 grid gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-4">
+    <div><dt class="text-xs text-slate-500">Поставщик</dt><dd>{{ order.supplier.name }}</dd></div>
+    <div><dt class="text-xs text-slate-500">Договор</dt><dd>{% if order.contract %}<a class="underline" href="{% url 'contract_detail' order.contract.pk %}">{{ order.contract.number }}</a>{% else %}Без договора{% endif %}</dd></div>
+    <div><dt class="text-xs text-slate-500">Товар</dt><dd>{% if statement.product %}{{ statement.product.name }}{% else %}—{% endif %}</dd></div>
+    <div><dt class="text-xs text-slate-500">Цена</dt><dd class="tabular-nums">{% if statement.price %}{{ statement.price|money }} {{ order.currency }} / {{ statement.product.get_unit_display }}{% else %}—{% endif %}</dd></div>
+    <div><dt class="text-xs text-slate-500">План</dt><dd class="tabular-nums">{% if order.contract_id %}{{ order.fig.planned_qty|tons }}{% else %}{{ order.fig.planned_qty|qty }}{% endif %} · {{ order.fig.planned_amount|money }} {{ order.currency }}</dd></div>
+    <div><dt class="text-xs text-slate-500">Принято</dt><dd class="tabular-nums">{% if order.contract_id %}{{ order.fig.accepted_qty|tons }}{% else %}{{ order.fig.accepted_qty|qty }}{% endif %} · {{ order.fig.accepted_amount|money }} {{ order.currency }}</dd></div>
+    <div><dt class="text-xs text-slate-500">Долг по этой закупке</dt><dd class="tabular-nums font-medium">{{ statement.debt_left|money }} {{ order.currency }}</dd></div>
+    <div><dt class="text-xs text-slate-500">Поставщик всего</dt><dd class="tabular-nums">долг {{ statement.supplier_debt|money }}, аванс {{ statement.supplier_advance|money }} {{ order.currency }}</dd></div>
+  </dl>
+  {% if order.document.note %}<p class="mb-4 text-sm text-slate-600">{{ order.document.note }}</p>{% endif %}
+
+  <h2 class="mb-2 text-base font-semibold">Поставки</h2>
+  <p class="mb-2 max-w-4xl text-sm text-slate-600">Одна строка — одна поставка. Сумма считается по цене закупки. Остаток — то, что эта приёмка ещё не закрыта оплатой или авансом.</p>
+  <div class="mb-6 overflow-auto rounded-xl border border-slate-200 bg-white">
+    <table class="min-w-full text-sm">
+      <thead class="bg-slate-50 text-left text-slate-500">
+        <tr>
+          <th class="px-3 py-2">№</th>
+          <th class="px-3 py-2">Станция</th>
+          <th class="px-3 py-2">Отправка</th>
+          <th class="px-3 py-2">Приёмка</th>
+          <th class="px-3 py-2 text-right">Вагоны</th>
+          <th class="px-3 py-2 text-right">Количество</th>
+          <th class="px-3 py-2 text-right">Сумма</th>
+          <th class="px-3 py-2 text-right">Закрыто</th>
+          <th class="px-3 py-2 text-right">Остаток</th>
+          <th class="px-3 py-2">Статус</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in statement.arrivals %}
+          <tr class="border-t border-slate-100">
+            <td class="px-3 py-2">
+              {% if row.shipment %}<a class="underline" href="{% url 'shipment_detail' row.shipment.pk %}">{{ row.shipment.pk }}</a>{% elif row.receipt %}<a class="underline" href="{% url 'receipt_detail' row.receipt.pk %}">{{ row.receipt.document.number }}</a>{% else %}—{% endif %}
+            </td>
+            <td class="px-3 py-2">{{ row.station|default:"—" }}</td>
+            <td class="px-3 py-2">{% if row.departure %}{{ row.departure|date:"d/m/Y" }}{% else %}—{% endif %}</td>
+            <td class="px-3 py-2">
+              {% if row.receipt %}<a class="underline" href="{% url 'receipt_detail' row.receipt.pk %}">{{ row.arrival|date:"d/m/Y" }}</a>{% elif row.arrival %}{{ row.arrival|date:"d/m/Y" }}{% else %}—{% endif %}
+            </td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ row.wagons|default:"—" }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ row.quantity|qty }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{% if row.amount is not None %}{{ row.amount|money }}{% else %}—{% endif %}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{% if row.closed is not None %}{{ row.closed|money }}{% else %}—{% endif %}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{% if row.left is not None %}{{ row.left|money }}{% else %}—{% endif %}</td>
+            <td class="px-3 py-2">{{ row.status }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="10" class="px-3 py-6 text-center text-slate-500">Поставок и приёмок нет.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="mb-2 text-base font-semibold">Оплаты</h2>
+  <p class="mb-2 max-w-4xl text-sm text-slate-600">Оплата закрывает приёмки по очереди, с самой ранней. Сумма, которой не хватило долга, остаётся авансом и закроет следующую приёмку этого поставщика.</p>
+  <div class="mb-4 overflow-auto rounded-xl border border-slate-200 bg-white">
+    <table class="min-w-full text-sm">
+      <thead class="bg-slate-50 text-left text-slate-500">
+        <tr>
+          <th class="px-3 py-2">Дата</th>
+          <th class="px-3 py-2">Документ</th>
+          <th class="px-3 py-2 text-right">Сумма</th>
+          <th class="px-3 py-2">Закрыло приёмки</th>
+          <th class="px-3 py-2 text-right">Осталось авансом</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in statement.payments %}
+          <tr class="border-t border-slate-100 align-top">
+            <td class="px-3 py-2">{{ row.date|date:"d/m/Y" }}</td>
+            <td class="px-3 py-2">
+              {% if row.money %}<a class="underline" href="{% url 'money_detail' row.money.pk %}">{{ row.document.number }}</a>{% else %}{{ row.document.number }}{% endif %}
+            </td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ row.amount|money }} {{ order.currency }}</td>
+            <td class="px-3 py-2">
+              {% for slice in row.slices %}
+                <div class="tabular-nums">{{ slice.amount|money }} → {% if slice.shipment %}<a class="underline" href="{% url 'shipment_detail' slice.shipment.pk %}">поставка {{ slice.shipment.pk }}</a>{% else %}{{ slice.number }}{% endif %}</div>
+              {% empty %}—{% endfor %}
+            </td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ row.left|money }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="px-3 py-6 text-center text-slate-500">Оплат по этой закупке нет.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if statement.loose_advances %}
+    <p class="mb-6 text-sm text-slate-700">Аванс поставщика, который ещё не закрыл эту закупку:
+      {% for row in statement.loose_advances %}
+        {% if row.money %}<a class="underline" href="{% url 'money_detail' row.money.pk %}">{{ row.document.number }}</a>{% else %}{{ row.document.number }}{% endif %}
+        {{ row.left|money }} {{ order.currency }}{% if not forloop.last %}, {% endif %}
+      {% endfor %}
+    </p>
+  {% endif %}
+{% endblock %}

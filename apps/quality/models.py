@@ -1,119 +1,88 @@
+"""Laboratory records. Monitoring only: they never block a delivery, a receipt or a sale."""
+
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Q
-
-from apps.core.models import Company
 
 
-class SupplierQualityValue(models.Model):
-    shipment = models.ForeignKey("procurement.Shipment", on_delete=models.PROTECT, related_name="passport_values")
-    transport_unit = models.ForeignKey("procurement.TransportUnit", null=True, blank=True, on_delete=models.PROTECT)
-    parameter = models.CharField("Показатель", max_length=80)
-    number = models.DecimalField("Число", max_digits=12, decimal_places=3, null=True, blank=True)
-    text = models.CharField("Текст", max_length=80, blank=True)
-    unit = models.CharField("Единица", max_length=20, blank=True)
-    passport_version = models.CharField("Паспорт", max_length=40, blank=True)
-
-    class Meta:
-        verbose_name = "Значение паспорта"
-        verbose_name_plural = "Значения паспорта"
-
-    def clean(self):
-        if self.transport_unit_id and self.transport_unit.shipment_id != self.shipment_id:
-            raise ValidationError("Вагон относится к другой поставке.")
-        if self.number is None and not self.text:
-            raise ValidationError("Нужно число или текст.")
-
-    def save(self, *args, **kwargs):
-        self.full_clean()
-        return super().save(*args, **kwargs)
+def _value(label):
+    return models.DecimalField(label, max_digits=8, decimal_places=2, null=True, blank=True)
 
 
-class QualityInspection(models.Model):
-    company = models.ForeignKey(Company, on_delete=models.PROTECT)
-    transport_unit = models.ForeignKey("procurement.TransportUnit", null=True, blank=True, on_delete=models.PROTECT)
-    receipt_line = models.ForeignKey("inventory.ReceiptLine", null=True, blank=True, on_delete=models.PROTECT)
-    inspected_on = models.DateField("Дата")
-    inspector = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    comment = models.CharField("Комментарий", max_length=200, blank=True)
+class WheatIndicators(models.Model):
+    moisture = _value("Влажность, %")
+    weed = _value("Сорная примесь, %")
+    grain_admixture = _value("Зерновая примесь, %")
+    nature = _value("Натура, г/л")
+    vitreousness = _value("Стекловидность, %")
+    gluten = _value("Клейковина, %")
+    idk = _value("Качество клейковины (ИДК), ед.")
 
     class Meta:
-        verbose_name = "Местная проверка"
-        verbose_name_plural = "Местные проверки"
-
-    def clean(self):
-        if not self.transport_unit_id and not self.receipt_line_id:
-            raise ValidationError("Проверка относится к вагону или к строке прихода.")
-        if self.transport_unit_id and self.receipt_line_id and self.receipt_line.transport_unit_id not in (None, self.transport_unit_id):
-            raise ValidationError("Вагон и строка прихода не совпадают.")
-        if self.receipt_line_id and self.receipt_line.document.company_id != self.company_id:
-            raise ValidationError("Проверка относится к другому предприятию.")
-
-    def save(self, *args, **kwargs):
-        self.full_clean()
-        return super().save(*args, **kwargs)
+        abstract = True
 
 
-class LocalQualityValue(models.Model):
-    inspection = models.ForeignKey(QualityInspection, on_delete=models.PROTECT, related_name="values")
-    parameter = models.CharField("Показатель", max_length=80)
-    number = models.DecimalField("Число", max_digits=12, decimal_places=3, null=True, blank=True)
-    text = models.CharField("Текст", max_length=80, blank=True)
-    unit = models.CharField("Единица", max_length=20, blank=True)
+class ShipmentPassport(WheatIndicators):
+    """The supplier's quality passport for one delivery."""
+
+    shipment = models.OneToOneField("procurement.Shipment", on_delete=models.CASCADE, related_name="passport")
+    number = models.CharField("Номер паспорта", max_length=60, blank=True)
+    issued_on = models.DateField("Дата паспорта", null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        verbose_name = "Местное значение"
-        verbose_name_plural = "Местные значения"
-
-    def clean(self):
-        if self.number is None and not self.text:
-            raise ValidationError("Нужно число или текст.")
-
-    def save(self, *args, **kwargs):
-        self.full_clean()
-        return super().save(*args, **kwargs)
+        db_table = "quality_shipment_passport"
+        verbose_name = "Паспорт качества поставки"
+        verbose_name_plural = "Паспорта качества"
 
 
-class ReleaseDecision(models.Model):
-    class Status(models.TextChoices):
-        ACTIVE = "ACTIVE", "Действует"
-        REVOKED = "REVOKED", "Отменено"
+class WagonAnalysis(WheatIndicators):
+    """Our lab's measurement of one wagon, compared with the delivery passport.
 
-    receipt_line = models.ForeignKey("inventory.ReceiptLine", on_delete=models.PROTECT, related_name="releases")
-    quantity = models.DecimalField("Количество", max_digits=18, decimal_places=3)
-    reason = models.CharField("Основание", max_length=200)
-    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    status = models.CharField(max_length=8, choices=Status.choices, default=Status.ACTIVE)
-    key = models.UUIDField()
-    released_on = models.DateField("Дата")
-    recorded_at = models.DateTimeField(auto_now_add=True)
+    Kept by wagon number, so retyping the wagon list of a delivery does not lose it.
+    """
+
+    shipment = models.ForeignKey("procurement.Shipment", on_delete=models.CASCADE, related_name="wagon_analyses")
+    wagon_number = models.CharField("Номер вагона", max_length=40)
+    analysed_on = models.DateField("Дата анализа")
+    analyst = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="wagon_analyses"
+    )
+    note = models.TextField("Комментарий", blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        db_table = "quality_wagon_analysis"
         constraints = [
-            models.UniqueConstraint(fields=["key"], name="unique_release_key"),
-            models.CheckConstraint(condition=Q(quantity__gt=0), name="positive_release"),
+            models.UniqueConstraint(fields=["shipment", "wagon_number"], name="one_analysis_per_wagon"),
         ]
-        verbose_name = "Допуск в производство"
-        verbose_name_plural = "Допуски в производство"
-
-    def __str__(self):
-        return f"{self.quantity} / {self.receipt_line_id}"
+        ordering = ["shipment_id", "wagon_number"]
+        verbose_name = "Анализ вагона"
+        verbose_name_plural = "Анализы вагонов"
 
 
-class ExceptionRecord(models.Model):
-    class State(models.TextChoices):
-        OPEN = "OPEN", "Открыто"
-        RESOLVED = "RESOLVED", "Разобрано"
+class FlourCheck(models.Model):
+    """A flour sample taken during the shift."""
 
-    company = models.ForeignKey(Company, on_delete=models.PROTECT)
-    order = models.ForeignKey("procurement.PurchaseOrder", null=True, blank=True, on_delete=models.PROTECT)
-    receipt = models.ForeignKey("inventory.GoodsReceipt", null=True, blank=True, on_delete=models.PROTECT)
-    summary = models.TextField("Расхождение")
-    state = models.CharField(max_length=12, choices=State.choices, default=State.OPEN)
-    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    recorded_at = models.DateTimeField(auto_now_add=True)
+    class Grade(models.TextChoices):
+        TOP = "TOP", "в/с"
+        FIRST = "FIRST", "1 с"
+
+    checked_on = models.DateField("Дата")
+    checked_at = models.TimeField("Время пробы")
+    grade = models.CharField("Сорт", max_length=8, choices=Grade.choices)
+    moisture = _value("Влажность, %")
+    ash = _value("Зольность, %")
+    whiteness = _value("Белизна, ед. РЗ-БПЛ")
+    gluten = _value("Клейковина, %")
+    idk = _value("ИДК, ед.")
+    decision = models.TextField("Решение технолога", blank=True)
+    analyst = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="flour_checks"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        verbose_name = "Расхождение"
-        verbose_name_plural = "Расхождения"
+        db_table = "quality_flour_check"
+        ordering = ["checked_on", "checked_at", "pk"]
+        verbose_name = "Проба муки"
+        verbose_name_plural = "Пробы муки"
