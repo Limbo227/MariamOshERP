@@ -5,4 +5,5 @@ tzdata==2026.6
 psycopg==3.3.8
 psycopg-binary==3.3.8
 python-dotenv==1.2.4
-
+waitress==3.0.2
+whitenoise==6.12.0

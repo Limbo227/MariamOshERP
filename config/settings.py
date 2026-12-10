@@ -10,6 +10,9 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY or SECRET_KEY.startswith("replace-"):
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY in .env before starting Django.")
 DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
+# Set to false only where the site is opened over plain http, as on the Windows
+# server at http://127.0.0.1:8000. A browser does not keep Secure cookies there.
+HTTPS = os.getenv("DJANGO_HTTPS", "true").strip().lower() == "true"
 ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
 INSTALLED_APPS = [
     "apps.core",
@@ -29,7 +32,8 @@ INSTALLED_APPS = [
 ]
 AUTH_USER_MODEL = "core.User"
 MIDDLEWARE = [
-    "django.middleware.security.SecurityMiddleware", "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.security.SecurityMiddleware", "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware", "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware", "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware", "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -84,9 +88,19 @@ LOGOUT_REDIRECT_URL = "login"
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_SECURE = not DEBUG
-CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SECURE = HTTPS and not DEBUG
+CSRF_COOKIE_SECURE = HTTPS and not DEBUG
 SECURE_CONTENT_TYPE_NOSNIFF = True
 # Workplace tabs are iframes of this same site. Other sites still cannot frame it.
 X_FRAME_OPTIONS = "SAMEORIGIN"
-
+# By default Django keeps no trace of a 500 error when DEBUG is false. The text
+# goes to stderr, which the Windows service writes to its log file.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"line": {"format": "{asctime} {levelname} {name}: {message}", "style": "{"}},
+    "handlers": {"stderr": {
+        "class": "logging.StreamHandler", "level": "INFO" if DEBUG else "WARNING", "formatter": "line",
+    }},
+    "loggers": {"django": {"handlers": ["stderr"], "level": "INFO", "propagate": False}},
+}
