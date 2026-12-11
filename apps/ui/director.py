@@ -15,6 +15,7 @@ from apps.production.models import OutputLine
 from apps.quality.models import FlourCheck, WagonAnalysis
 from apps.quality.services import flour_status
 from apps.sales.models import SaleLine
+from apps.ui.sections import FLOUR, RAW, enabled
 
 ZERO = Decimal("0")
 # Moving money between our own accounts is neither income nor spending.
@@ -81,6 +82,26 @@ def _customer_debt():
 
 def _attention(day):
     items = []
+    if enabled(RAW):
+        items += _raw_attention(day)
+    if enabled(FLOUR):
+        items += _flour_attention(day)
+    for account in MoneyAccount.objects.filter(kind=MoneyAccount.Kind.BANK, active=True):
+        new = BankLine.objects.filter(account=account, status=BankLine.Status.NEW).count()
+        if new:
+            items.append(
+                {
+                    "level": "warn",
+                    "title": f"Выписка банка: {new} строк не разобрано",
+                    "note": account.name,
+                    "url": reverse("bank_statements") + f"?account={account.pk}",
+                }
+            )
+    return items
+
+
+def _raw_attention(day):
+    items = []
     waiting = Shipment.objects.filter(status=Shipment.Status.DRAFT, arrival_date__isnull=False).order_by("arrival_date")
     for shipment in waiting[:5]:
         items.append(
@@ -103,6 +124,11 @@ def _attention(day):
                 "url": reverse("lab_wagons") + "?status=waiting",
             }
         )
+    return items
+
+
+def _flour_attention(day):
+    items = []
     for check in FlourCheck.objects.filter(checked_on=day):
         if flour_status(check)["kind"] == "bad":
             items.append(
@@ -111,17 +137,6 @@ def _attention(day):
                     "title": f"Проба муки {check.get_grade_display()} {check.checked_at:%H:%M}: отклонение",
                     "note": check.decision or "Решение технолога не записано",
                     "url": reverse("lab_flour") + f"?day={day:%Y-%m-%d}",
-                }
-            )
-    for account in MoneyAccount.objects.filter(kind=MoneyAccount.Kind.BANK, active=True):
-        new = BankLine.objects.filter(account=account, status=BankLine.Status.NEW).count()
-        if new:
-            items.append(
-                {
-                    "level": "warn",
-                    "title": f"Выписка банка: {new} строк не разобрано",
-                    "note": account.name,
-                    "url": reverse("bank_statements") + f"?account={account.pk}",
                 }
             )
     return items
@@ -133,8 +148,8 @@ def director_figures():
     balances = supplier_balances()
     return {
         "day": day,
-        "output_today": _flour_output(day, day),
-        "output_month": _flour_output(month, day),
+        "output_today": _flour_output(day, day) if enabled(FLOUR) else None,
+        "output_month": _flour_output(month, day) if enabled(FLOUR) else None,
         "sales_today": _sales(day, day),
         "sales_month": _sales(month, day),
         "money_today": _money_today(day),

@@ -4,6 +4,7 @@
  * filters and scroll survive switching. Pages inside talk back through window.ErpTabs
  * (static/js/embedded.js): links opened in a new tab, unsaved forms, keys.
  * Open tabs are kept in localStorage per user and come back after F5 or a new sign-in.
+ * localStorage belongs to one port, so each company (its own port) keeps its own tabs.
  */
 (function () {
   "use strict";
@@ -19,7 +20,8 @@
   var HOME = root.dataset.home;
   var LIMIT = parseInt(root.dataset.limit, 10) || 10;
   var KEY = "erp-tabs:" + root.dataset.user;
-  var SUFFIX = /\s*—\s*Мариам-Ош ERP\s*$/;
+  // Page titles end with « — <company> ERP» (templates/base.html); a tab shows the part before it.
+  var SUFFIX = root.dataset.titleSuffix || "";
   var HOME_ICON = '<svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>';
 
   var strip = document.getElementById("ws-strip");
@@ -124,7 +126,9 @@
   function pageTitle(doc) {
     var heading = doc.querySelector("[data-tab-title]");
     var text = heading ? heading.textContent.replace(/\s+/g, " ").trim() : "";
-    return text || doc.title.replace(SUFFIX, "").trim() || "Без названия";
+    var title = doc.title;
+    if (SUFFIX && title.slice(-SUFFIX.length) === SUFFIX) title = title.slice(0, -SUFFIX.length);
+    return text || title.trim() || "Без названия";
   }
 
   function frameLoaded(tab) {
@@ -489,6 +493,52 @@
           if (yes) done();
         }
       );
+    });
+  }
+
+  // ---- other companies: the same program on another port, opened in this window ----
+
+  var companyButton = document.getElementById("ws-company-button");
+  var companyMenu = document.getElementById("ws-company-menu");
+
+  function showCompanies(open) {
+    if (!companyMenu) return;
+    companyMenu.hidden = !open;
+    companyButton.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      var first = companyMenu.querySelector("a:not([aria-current])") || companyMenu.querySelector("a");
+      if (first) first.focus();
+    }
+  }
+
+  if (companyButton && companyMenu) {
+    companyButton.addEventListener("click", function () {
+      showCompanies(companyMenu.hidden);
+    });
+    document.addEventListener("mousedown", function (event) {
+      if (!companyMenu.hidden && !companyMenu.contains(event.target) && !companyButton.contains(event.target)) showCompanies(false);
+    });
+    companyMenu.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        showCompanies(false);
+        companyButton.focus();
+      }
+    });
+    companyMenu.addEventListener("click", function (event) {
+      var link = event.target.closest("a[data-company-link]");
+      if (!link) return;
+      event.preventDefault();
+      showCompanies(false);
+      if (link.getAttribute("aria-current") === "true") return;
+      var dirty = tabs.filter(isDirty);
+      if (!dirty.length) return leave(link.href);
+      ask(
+        "Перейти в «" + link.dataset.label + "»?",
+        "Несохранённые данные есть во вкладках: " + dirty.length + ". Если перейти, они пропадут.",
+        "Перейти без сохранения"
+      ).then(function (yes) {
+        if (yes) leave(link.href);
+      });
     });
   }
 

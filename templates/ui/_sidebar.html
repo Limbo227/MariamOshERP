@@ -3,11 +3,12 @@
   The sidebar. A page opened on its own shows the lists of its section only.
   The workplace (workspace=True) draws every section's lists and static/js/workspace.js shows the active tab's.
 {% endcomment %}
-<a href="{% url 'workspace' %}" class="flex items-center gap-3 border-b border-line px-4 py-3.5 no-underline"{% if workspace %} data-ws-home{% endif %}>
-  <span class="grid h-9 w-9 place-items-center rounded-lg bg-accent text-sm font-bold text-white">М</span>
-  <span>
-    <span class="block text-sm font-bold text-ink">Мариам-Ош</span>
-    <span class="block text-xs text-slate-500">Учёт мельницы</span>
+{# The company and its colour come from config/companies.json (apps/ui/companies.py). #}
+<a href="{% url 'workspace' %}" class="company-head flex items-center gap-3 border-b border-line px-4 py-3.5 no-underline" style="--company: {{ erp_company.color }}"{% if workspace %} data-ws-home{% endif %}>
+  <span class="company-badge h-9 min-w-9 text-sm">{{ erp_company.badge }}</span>
+  <span class="min-w-0">
+    <span class="block truncate text-sm font-bold text-ink">{{ erp_company.name }}</span>
+    {% if erp_company.subtitle %}<span class="block truncate text-xs text-slate-500">{{ erp_company.subtitle }}</span>{% endif %}
   </span>
 </a>
 <nav class="flex flex-1 flex-col gap-0.5 px-2 py-3" aria-label="Разделы"{% if workspace %} data-ws-nav{% endif %}>

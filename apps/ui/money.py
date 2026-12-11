@@ -31,6 +31,7 @@ from apps.procurement.models import PurchaseOrder, Shipment
 from apps.ui.fields import INPUT, StyledForm, date_field, money_field
 from apps.ui.formatting import format_money, format_rate
 from apps.ui.http import cancel_request, erp_page, error_text, show_cancelled, without_cancelled
+from apps.ui.sections import RAW, enabled
 
 
 def _account_label(account):
@@ -236,7 +237,7 @@ class ExpenseForm(StyledForm):
     amount = money_field("Сумма")
     effective_date = date_field("Дата")
     counterparty = forms.CharField(label="Кому", required=False, max_length=200)
-    shipment = forms.ModelChoiceField(label="Поставка пшеницы", queryset=Shipment.objects.none(), required=False)
+    shipment = forms.ModelChoiceField(label="Поставка сырья", queryset=Shipment.objects.none(), required=False)
     order = forms.ModelChoiceField(label="Спецификация или заказ", queryset=PurchaseOrder.objects.none(), required=False)
     note = forms.CharField(label="Основание", required=False, widget=forms.Textarea)
 
@@ -255,6 +256,8 @@ class ExpenseForm(StyledForm):
         self.fields["shipment"].label_from_instance = _shipment_label
         self.fields["shipment"].empty_label = "Не относится к поставке"
         self.fields["shipment"].help_text = "Разгрузка, ЖД тариф, таможня по поставке — укажите её, расход войдёт в стоимость поставки."
+        if not enabled(RAW):
+            del self.fields["shipment"]
         self.fields["order"].queryset = PurchaseOrder.objects.select_related("document", "supplier", "contract").order_by(
             "-document__effective_date"
         )

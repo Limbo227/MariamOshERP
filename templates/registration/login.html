@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Вход — Мариам-Ош ERP{% endblock %}
+{% block title %}Вход{% endblock %}
 {% block head %}
   {# The session ran out inside a workplace tab: sign in again in the whole window, then the same tabs open. #}
   <script>
@@ -11,9 +11,15 @@
   </script>
 {% endblock %}
 {% block content %}
-  <section class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-    <p class="text-xs font-semibold tracking-wide text-slate-500">MARIAM-OSH ERP</p>
-    <h1 class="mt-1 text-2xl font-semibold">Вход</h1>
+  <section class="company-card rounded-xl border border-slate-200 bg-white p-6 shadow-sm" style="--company: {{ erp_company.color }}">
+    <div class="flex items-center gap-3">
+      <span class="company-badge h-11 min-w-11 text-base">{{ erp_company.badge }}</span>
+      <div class="min-w-0">
+        <p class="truncate text-lg font-semibold text-ink" data-company-name>{{ erp_company.name }}</p>
+        {% if erp_company.subtitle %}<p class="truncate text-sm text-slate-500">{{ erp_company.subtitle }}</p>{% endif %}
+      </div>
+    </div>
+    <h1 class="mt-5 text-2xl font-semibold">Вход</h1>
     <form method="post" class="mt-5 space-y-4">
       {% csrf_token %}
       {% if form.non_field_errors %}

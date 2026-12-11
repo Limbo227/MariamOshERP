@@ -1,6 +1,6 @@
 {% extends "ui/shell.html" %}
 {% load ui_format %}
-{% block title %}Договор {{ contract.number }} — Мариам-Ош ERP{% endblock %}
+{% block title %}Договор {{ contract.number }}{% endblock %}
 {% block breadcrumb %}Пшеница / Договоры / {{ contract.number }}{% endblock %}
 {% block heading %}Договор {{ contract.number }}{% if not contract.active %} <span class="chip bg-slate-200 align-middle text-slate-700">Закрыт</span>{% endif %}{% endblock %}
 {% block content %}

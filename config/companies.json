@@ -1,0 +1,45 @@
+{
+  "companies": [
+    {
+      "code": "mo",
+      "name": "Мариам-Ош",
+      "subtitle": "Мукомольня, г. Ош",
+      "prefix": "МО",
+      "color": "#0e7a72",
+      "port": 8000,
+      "station": "Ош",
+      "sections": ["raw", "flour"],
+      "service": "MariamERP"
+    },
+    {
+      "code": "dy",
+      "name": "Дан-Юг",
+      "subtitle": "Мукомольня, г. Манас",
+      "prefix": "ДЮ",
+      "color": "#1d4ed8",
+      "port": 8001,
+      "station": "Манас",
+      "sections": ["raw", "flour"]
+    },
+    {
+      "code": "oil",
+      "name": "МПЗ",
+      "subtitle": "Маслозавод, Сузак",
+      "prefix": "МПЗ",
+      "color": "#c2410c",
+      "port": 8002,
+      "station": "",
+      "sections": ["raw"]
+    },
+    {
+      "code": "feed",
+      "name": "Комбикорм",
+      "subtitle": "Комбикормовый цех, г. Манас",
+      "prefix": "КК",
+      "color": "#7e22ce",
+      "port": 8003,
+      "station": "Манас",
+      "sections": ["raw"]
+    }
+  ]
+}

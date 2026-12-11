@@ -244,3 +244,33 @@ html.embedded [data-embed-header] {
     background: rgb(15 23 42 / 0.35);
   }
 }
+
+/* The company: its colour from config/companies.json, set as --company on the element (apps/ui/companies.py). */
+@layer components {
+  .company-badge {
+    @apply grid shrink-0 place-items-center rounded-lg px-1.5 font-bold text-white;
+    background: var(--company, #475569);
+  }
+  .company-head {
+    box-shadow: inset 0 4px 0 var(--company, #475569);
+  }
+  .company-card {
+    border-top: 4px solid var(--company, #475569);
+  }
+  .ws-company {
+    @apply relative mb-1.5 shrink-0;
+  }
+  .ws-company-button {
+    @apply inline-flex h-8 max-w-56 items-center gap-2 rounded-md border border-slate-300 bg-white pr-2 pl-1 text-[13px] text-ink hover:bg-slate-50;
+    box-shadow: inset 3px 0 0 var(--company, #475569);
+  }
+  .ws-company-menu {
+    @apply absolute top-full right-0 z-50 mt-1 min-w-64 rounded-lg border border-line bg-white p-1 text-[13.5px] text-ink shadow-xl;
+  }
+  .ws-company-menu a {
+    @apply flex items-center gap-2.5 rounded px-2 py-1.5 text-ink no-underline hover:bg-slate-100;
+  }
+  .ws-company-menu a[aria-current="true"] {
+    @apply bg-slate-50 font-semibold;
+  }
+}

@@ -2,18 +2,46 @@ import os
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
+
+from config.companies import company_settings, find_company, load_companies, secrets_directory
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env")
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+
+# ERP_COMPANY=<code> runs one company of config/companies.json with its own secrets file
+# (<ERP_SECRETS_DIR>/<code>.env): database, password, SECRET_KEY. .env is not read then, so a
+# line missing there can never fall back to another company's database.
+# Without ERP_COMPANY everything comes from .env, as before, with every section on.
+ERP_COMPANIES = load_companies()
+ERP_COMPANY_CODE = os.environ.get("ERP_COMPANY", "").strip()
+if ERP_COMPANY_CODE:
+    _company = find_company(ERP_COMPANY_CODE, ERP_COMPANIES)
+    _secrets = secrets_directory(BASE_DIR, os.environ) / f"{ERP_COMPANY_CODE}.env"
+    if not _secrets.is_file():
+        raise ImproperlyConfigured(f"Нет файла секретов {_secrets} для предприятия {ERP_COMPANY_CODE}.")
+    ENV = {name: value for name, value in dotenv_values(_secrets).items() if value is not None}
+    _missing = [
+        name
+        for name in ("DJANGO_SECRET_KEY", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD")
+        if not ENV.get(name)
+    ]
+    if _missing:
+        raise ImproperlyConfigured(f"В {_secrets} не задано: {', '.join(_missing)}.")
+else:
+    _company = None
+    load_dotenv(BASE_DIR / ".env")
+    ENV = os.environ
+# ERP_COMPANY, ERP_SECTIONS, ERP_NUMBER_PREFIX, ERP_DEFAULT_STATION and the cookie names.
+globals().update(company_settings(_company))
+
+SECRET_KEY = ENV.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY or SECRET_KEY.startswith("replace-"):
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY in .env before starting Django.")
-DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
+DEBUG = ENV.get("DJANGO_DEBUG", "false").lower() == "true"
 # Set to false only where the site is opened over plain http, as on the Windows
 # server at http://127.0.0.1:8000. A browser does not keep Secure cookies there.
-HTTPS = os.getenv("DJANGO_HTTPS", "true").strip().lower() == "true"
-ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+HTTPS = ENV.get("DJANGO_HTTPS", "true").strip().lower() == "true"
+ALLOWED_HOSTS = ENV.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
 INSTALLED_APPS = [
     "apps.core",
     "apps.inventory",
@@ -46,18 +74,27 @@ TEMPLATES = [{
     "OPTIONS": {"context_processors": [
         "django.template.context_processors.request", "django.contrib.auth.context_processors.auth",
         "django.contrib.messages.context_processors.messages", "apps.core.context_processors.workspace",
+        "apps.ui.companies.company_context",
     ]},
 }]
 WSGI_APPLICATION = "config.wsgi.application"
+_database = ENV.get("POSTGRES_DB", "ebb_holding_2026")
+# scripts\deploy.ps1 first migrates a temporary copy of each company database. Only such a
+# copy of this company's own database may replace its name.
+_trial = os.environ.get("ERP_TRIAL_DATABASE", "").strip()
+if _trial:
+    if not ERP_COMPANY_CODE or not _trial.startswith(f"{_database}_trial_"):
+        raise ImproperlyConfigured(f"ERP_TRIAL_DATABASE должна быть копией {_database}_trial_… этого предприятия.")
+    _database = _trial
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.postgresql",
-    "NAME": os.getenv("POSTGRES_DB", "ebb_holding_2026"),
-    "USER": os.getenv("POSTGRES_USER", "ebb_app"),
-    "PASSWORD": os.getenv("POSTGRES_PASSWORD", ""),
-    "HOST": os.getenv("POSTGRES_HOST", "127.0.0.1"),
-    "PORT": os.getenv("POSTGRES_PORT", "55432"),
+    "NAME": _database,
+    "USER": ENV.get("POSTGRES_USER", "ebb_app"),
+    "PASSWORD": ENV.get("POSTGRES_PASSWORD", ""),
+    "HOST": ENV.get("POSTGRES_HOST", "127.0.0.1"),
+    "PORT": ENV.get("POSTGRES_PORT", "55432"),
     "CONN_MAX_AGE": 0,
-    "TEST": {"NAME": "test_ebb_erp"},
+    "TEST": {"NAME": f"test_{_database}" if ERP_COMPANY_CODE else "test_ebb_erp"},
 }}
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -85,6 +122,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "workspace"
 LOGOUT_REDIRECT_URL = "login"
+# Messages live in the session, not in a cookie of their own: a cookie named "messages" is
+# shared by every port of 127.0.0.1, and one company's message would show up in another.
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"

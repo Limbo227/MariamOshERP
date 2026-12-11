@@ -1,6 +1,6 @@
 {% extends "ui/shell.html" %}
 {% load ui_format %}
-{% block title %}Приёмка {{ receipt.document.number }} — Мариам-Ош ERP{% endblock %}
+{% block title %}Приёмка {{ receipt.document.number }}{% endblock %}
 {% block breadcrumb %}Закупка товаров / Приёмка {{ receipt.document.number }}{% endblock %}
 {% block heading %}Приёмка {{ receipt.document.number }} от {{ receipt.document.effective_date|date:"d/m/Y" }}{% endblock %}
 {% block content %}

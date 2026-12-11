@@ -123,6 +123,7 @@ def test_partial_analysis_stays_in_progress(office, delivery):  # noqa: F811
     assert wagon_states(shipment)["1"]["label"] == "На анализе"
 
 
+@pytest.mark.section("flour")
 def test_flour_check_flags_values_outside_the_grade_norm(office):  # noqa: F811
     c = office.client
     url = reverse("lab_flour")
@@ -142,6 +143,7 @@ def test_flour_check_flags_values_outside_the_grade_norm(office):  # noqa: F811
     assert FlourCheck.objects.count() == 2
 
 
+@pytest.mark.section("flour")
 def test_lab_is_in_the_sidebar(office):  # noqa: F811
     page = office.client.get(reverse("lab_wagons")).content.decode()
     assert "Лаборатория" in page and reverse("lab_flour") in page

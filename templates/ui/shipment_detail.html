@@ -1,6 +1,6 @@
 {% extends "ui/shell.html" %}
 {% load ui_format %}
-{% block title %}Поставка — Мариам-Ош ERP{% endblock %}
+{% block title %}Поставка{% endblock %}
 {% block breadcrumb %}Поставки / {{ shipment.pk }}{% endblock %}
 {% block heading %}Поставка №{{ shipment.pk }}{% if shipment.wagon_number %} · ваг. {{ shipment.wagon_number }}{% endif %}{% endblock %}
 {% block content %}

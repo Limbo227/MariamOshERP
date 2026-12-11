@@ -1,6 +1,6 @@
 {% extends "ui/shell.html" %}
 {% load ui_format %}
-{% block title %}{{ order.document.number }} — Мариам-Ош ERP{% endblock %}
+{% block title %}{{ order.document.number }}{% endblock %}
 {% block breadcrumb %}{% if order.contract_id %}Пшеница / Договор {{ order.contract.number }}{% else %}Закупка товаров{% endif %} / {{ order.document.number }}{% endblock %}
 {% block heading %}{% if order.contract_id %}Спецификация №{{ order.specification_number }} · договор {{ order.contract.number }}{% else %}Заказ {{ order.document.number }}{% endif %}{% if reversed %} <span class="chip bg-red-100 align-middle text-red-800">Отменена</span>{% endif %}{% endblock %}
 {% block content %}

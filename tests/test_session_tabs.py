@@ -74,9 +74,12 @@ def test_only_this_site_may_frame_the_pages(boss):
 
 def test_every_menu_page_opens_in_a_tab(boss):
     from apps.ui.navigation import SECTIONS
+    from apps.ui.sections import page_enabled
 
     for section in SECTIONS:
         for name, _label in section["items"] + section.get("create", []):
+            if not page_enabled(name):
+                continue
             response = boss.get(reverse(name), **IN_TAB)
             assert response.status_code == 200, name
             assert "<aside" not in response.content.decode(), name
