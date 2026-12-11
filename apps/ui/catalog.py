@@ -6,7 +6,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from apps.core.models import Organization, Party
+from apps.core.models import Organization, Party, normalize_inn
 from apps.finance.models import MoneyAccount, MoneyDocument
 from apps.finance.queries import money_balance
 from apps.inventory.models import ItemKind, Product, ProductCategory, StorageLocation, Warehouse
@@ -104,7 +104,30 @@ class ProductForm(StyledModelForm):
 class PartyForm(StyledModelForm):
     class Meta:
         model = Party
-        fields = ["name", "is_supplier", "is_customer", "is_employee", "active", "note"]
+        fields = ["name", "inn", "is_supplier", "is_customer", "is_employee", "active", "note"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["inn"].help_text = "Необязательно. Подойдёт ИНН любой страны: Кыргызстан, Россия, Казахстан."
+        self.inn_note = ""
+
+    def clean_inn(self):
+        return normalize_inn(self.cleaned_data.get("inn"))
+
+    def clean(self):
+        cleaned = super().clean()
+        inn = cleaned.get("inn") or ""
+        self.inn_note = ""
+        # The same ИНН twice is allowed but asked about once: the second «Сохранить» saves.
+        if inn and self.data.get("confirm_inn") != inn:
+            twins = Party.objects.filter(inn=inn).exclude(pk=self.instance.pk).order_by("name")
+            names = [f"«{name}»" for name in twins.values_list("name", flat=True)[:3]]
+            if names:
+                self.inn_note = (
+                    f"ИНН {inn} уже есть у контрагента {', '.join(names)}. "
+                    "Если это действительно другой контрагент, нажмите «Сохранить» ещё раз."
+                )
+        return cleaned
 
 
 class WarehouseForm(StyledModelForm):
@@ -318,7 +341,10 @@ def party_list(request):
     role = request.GET.get("role", "")
     active = request.GET.get("active", "")
     if q:
-        qs = qs.filter(name__icontains=q)
+        found = Q(name__icontains=q)
+        if normalize_inn(q):
+            found |= Q(inn__icontains=normalize_inn(q))
+        qs = qs.filter(found)
     if role == "supplier":
         qs = qs.filter(is_supplier=True)
     elif role == "customer":
@@ -336,17 +362,23 @@ def party_list(request):
 @erp_page
 def party_create(request):
     form = PartyForm(request.POST or None)
-    saved = _save_form(request, form, "Контрагент сохранён.", "party_detail") if request.method == "POST" else None
+    saved = _save_party(request, form)
     if saved:
         return saved
     return render(request, "ui/party_form.html", {"form": form, "party": None})
+
+
+def _save_party(request, form):
+    if request.method != "POST" or (form.is_valid() and form.inn_note):
+        return None
+    return _save_form(request, form, "Контрагент сохранён.", "party_detail")
 
 
 @erp_page
 def party_edit(request, pk):
     party = get_object_or_404(Party, pk=pk)
     form = PartyForm(request.POST or None, instance=party)
-    saved = _save_form(request, form, "Контрагент сохранён.", "party_detail") if request.method == "POST" else None
+    saved = _save_party(request, form)
     if saved:
         return saved
     return render(request, "ui/party_form.html", {"form": form, "party": party})

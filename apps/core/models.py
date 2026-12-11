@@ -94,8 +94,15 @@ class CompanyStamp(models.Model):
         return self.code
 
 
+def normalize_inn(value):
+    """ИНН without spaces, letters upper case. Any country: Kyrgyzstan, Russia, Kazakhstan…"""
+    return "".join(str(value or "").split()).upper()
+
+
 class Party(models.Model):
     name = models.CharField("Название", max_length=160)
+    # Optional and not unique: the same taxpayer may appear twice; the form only warns.
+    inn = models.CharField("ИНН", max_length=20, blank=True, db_index=True)
     is_supplier = models.BooleanField("Поставщик", default=False)
     is_customer = models.BooleanField("Покупатель", default=False)
     is_employee = models.BooleanField("Сотрудник", default=False)
@@ -115,6 +122,7 @@ class Party(models.Model):
         verbose_name_plural = "Контрагенты"
 
     def clean(self):
+        self.inn = normalize_inn(self.inn)
         if not self.is_supplier and not self.is_customer and not self.is_employee:
             raise ValidationError("Отметьте поставщика, покупателя или сотрудника.")
 
