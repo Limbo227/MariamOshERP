@@ -1,5 +1,6 @@
 import uuid
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -21,6 +22,8 @@ def get_organization():
 
 
 def next_number(kind):
+    """PUR-000123, with the company's prefix in front when it has one: МО-PUR-000123.
+    The counter of a kind goes on from the numbers already given, which stay as they were."""
     NumberSequence.objects.get_or_create(kind=kind)
     sequence = NumberSequence.objects.select_for_update().get(kind=kind)
     sequence.last += 1
@@ -36,7 +39,9 @@ def next_number(kind):
         Document.Kind.SETTLEMENT: "SET",
         Document.Kind.REVERSAL: "REV",
     }[kind]
-    return f"{prefix}-{sequence.last:06d}"
+    number = f"{prefix}-{sequence.last:06d}"
+    company = settings.ERP_NUMBER_PREFIX
+    return f"{company}-{number}" if company else number
 
 
 def draft_document(kind, effective_date, note="", actor=None, reverses=None):

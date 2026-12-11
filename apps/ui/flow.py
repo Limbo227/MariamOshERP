@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django import forms
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
@@ -71,7 +72,12 @@ class ShipmentForm(StyledForm):
         stations = RailwayStation.objects.filter(active=True).order_by("name")
         self.fields["departure_station"].queryset = stations
         self.fields["destination_station"].queryset = stations
-        self.fields["destination_station"].help_text = "Обычно Манас или Ош. Подставляется последняя использованная."
+        own = settings.ERP_DEFAULT_STATION
+        self.fields["destination_station"].help_text = (
+            f"Подставляется последняя использованная, иначе станция предприятия — {own}."
+            if own
+            else "Подставляется последняя использованная."
+        )
         if not self.initial.get("destination_station"):
             self.fields["destination_station"].initial = _usual_destination()
         self.fields["wagon_number"].help_text = (
@@ -162,7 +168,7 @@ class ReceiptForm(StyledForm):
 
 
 def _usual_destination():
-    """Last destination used, otherwise a station called Манас."""
+    """Last destination used, otherwise the company's own station (config/companies.json)."""
     last = (
         Shipment.objects.filter(destination_station__active=True)
         .order_by("-pk")
@@ -171,8 +177,10 @@ def _usual_destination():
     )
     if last:
         return last
-    manas = RailwayStation.objects.filter(active=True, name__icontains="манас").values_list("pk", flat=True).first()
-    return manas
+    own = settings.ERP_DEFAULT_STATION
+    if not own:
+        return None
+    return RailwayStation.objects.filter(active=True, name__iexact=own).values_list("pk", flat=True).first()
 
 
 def _order_label(order):

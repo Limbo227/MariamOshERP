@@ -76,6 +76,24 @@ class Organization(models.Model):
         return self.legal_name
 
 
+class CompanyStamp(models.Model):
+    """Which company of config/companies.json this database belongs to. One row, written once:
+    by the first migrate of an empty database, or by manage.py bind_company for an older one.
+    apps/core/company_guard.py refuses to start or migrate when ERP_COMPANY says otherwise."""
+
+    code = models.CharField("Код предприятия", max_length=16)
+    bound_at = models.DateTimeField("Привязана", auto_now_add=True)
+    singleton = models.BooleanField(default=True, editable=False, unique=True)
+
+    class Meta:
+        db_table = "company_stamp"
+        verbose_name = "Предприятие базы"
+        verbose_name_plural = "Предприятие базы"
+
+    def __str__(self):
+        return self.code
+
+
 class Party(models.Model):
     name = models.CharField("Название", max_length=160)
     is_supplier = models.BooleanField("Поставщик", default=False)
