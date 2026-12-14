@@ -7,7 +7,16 @@ from django.db import transaction
 from apps.core.models import Currency, Document, Party
 from apps.core.quantities import q_money, q_rate
 from apps.core.services import draft_document, post_document, require_active
-from apps.finance.models import CashOperation, MoneyAccount, MoneyDocument, MoneyMove, OpenItem
+from apps.finance.models import (
+    GROUP_EFFECTS,
+    MONEY_IN_EFFECTS,
+    MONEY_OUT_EFFECTS,
+    CashOperation,
+    MoneyAccount,
+    MoneyDocument,
+    MoneyMove,
+    OpenItem,
+)
 from apps.finance.queries import item_remaining
 
 
@@ -276,17 +285,98 @@ def _expense_link(order, shipment):
     return order, shipment
 
 
-def _accountable_remaining(party, currency):
+def _lane_remaining(party, lane, side, currency):
     total = Decimal("0")
-    items = OpenItem.objects.filter(
-        party=party,
-        lane=OpenItem.Lane.ACCOUNTABLE,
-        side=OpenItem.Side.THEY_OWE,
-        currency=currency,
-    )
-    for item in items:
+    for item in OpenItem.objects.filter(party=party, lane=lane, side=side, currency=currency):
         total += item_remaining(item)
     return total
+
+
+def _accountable_remaining(party, currency):
+    return _lane_remaining(party, OpenItem.Lane.ACCOUNTABLE, OpenItem.Side.THEY_OWE, currency)
+
+
+def loan_balance(party, currency="KGS"):
+    """What this person still owes on loans (minus what we owe them)."""
+    return _lane_remaining(party, OpenItem.Lane.LOAN, OpenItem.Side.THEY_OWE, currency) - _lane_remaining(
+        party, OpenItem.Lane.LOAN, OpenItem.Side.WE_OWE, currency
+    )
+
+
+def group_balance(party, currency="KGS"):
+    """What this company of the group owes us (positive) or we owe it (negative)."""
+    return _lane_remaining(party, OpenItem.Lane.GROUP, OpenItem.Side.THEY_OWE, currency) - _lane_remaining(
+        party, OpenItem.Lane.GROUP, OpenItem.Side.WE_OWE, currency
+    )
+
+
+def _check_parties(effect, party, expense_category):
+    """Who and which article each kind of operation needs. The same for a new document and a changed one."""
+    Effect = CashOperation.Effect
+    if effect == Effect.PAY_PARTY and (party is None or not party.is_supplier):
+        raise ValidationError("Оплата контрагенту проводится по поставщику.")
+    if effect == Effect.RECEIVE_FROM_PARTY and (party is None or not party.is_customer):
+        raise ValidationError("Поступление проводится по покупателю.")
+    if effect in (Effect.ACCOUNTABLE, Effect.ACCOUNTABLE_RETURN) and (party is None or not party.is_employee):
+        raise ValidationError("Подотчёт проводится сотруднику.")
+    if effect in GROUP_EFFECTS and (party is None or not party.is_group):
+        raise ValidationError("Выберите предприятие группы. Отметка ставится в карточке контрагента.")
+    if effect in (Effect.LOAN_OUT, Effect.LOAN_IN, Effect.LOAN_WITHHOLD) and party is None:
+        raise ValidationError("Укажите, кто берёт или возвращает займ.")
+    if effect == Effect.INCOME:
+        if party is not None:
+            raise ValidationError("Прочее поступление не относится к контрагенту. Укажите, от кого, в поле «От кого».")
+        if expense_category is None or not expense_category.is_income:
+            raise ValidationError("Укажите статью поступления.")
+    elif expense_category is not None and expense_category.is_income:
+        raise ValidationError(f"«{expense_category.name}» — статья поступления, расход по ней не проводится.")
+    if effect == Effect.LOAN_WITHHOLD and expense_category is None:
+        raise ValidationError("Укажите статью, по которой удержание входит в расходы: обычно «Зарплата».")
+    if expense_category is not None:
+        require_active(expense_category)
+
+
+def _post_effect(document, *, operation, account, party, amount, counter_account=None, destination_amount=None,
+                 allocations=None, fifo=None):
+    """Money moves and debts of one money document. ``account`` and ``counter_account`` are locked rows."""
+    Effect = CashOperation.Effect
+    effect = operation.effect
+    if effect in (Effect.TRANSFER, Effect.CONVERT):
+        pair = uuid.uuid4()
+        add_money(document, account, -amount, operation, pair)
+        add_money(document, counter_account, destination_amount, operation, pair)
+    elif effect in MONEY_OUT_EFFECTS:
+        add_money(document, account, -amount, operation)
+    elif effect in MONEY_IN_EFFECTS:
+        add_money(document, account, amount, operation)
+    elif effect != Effect.LOAN_WITHHOLD:
+        raise ValidationError("Неизвестный вид операции.")
+    currency = account.currency
+    if effect == Effect.PAY_PARTY:
+        add_open_item(document, party, OpenItem.Side.THEY_OWE, OpenItem.Lane.PAYABLE, amount, operation.name, currency=currency)
+        _close_supplier_payment(document, party, currency, allocations, fifo, auto=fifo is None)
+    elif effect == Effect.RECEIVE_FROM_PARTY:
+        item = add_open_item(
+            document, party, OpenItem.Side.WE_OWE, OpenItem.Lane.RECEIVABLE, amount, operation.name, currency=currency
+        )
+        auto_allocate(item, document)
+    elif effect == Effect.ACCOUNTABLE:
+        add_open_item(document, party, OpenItem.Side.THEY_OWE, OpenItem.Lane.ACCOUNTABLE, amount, operation.name, currency=currency)
+    elif effect == Effect.ACCOUNTABLE_RETURN:
+        item = add_open_item(
+            document, party, OpenItem.Side.WE_OWE, OpenItem.Lane.ACCOUNTABLE, amount, operation.name, currency=currency
+        )
+        auto_allocate(item, document)
+    elif effect in (Effect.GROUP_OUT, Effect.GROUP_IN, Effect.LOAN_OUT, Effect.LOAN_IN, Effect.LOAN_WITHHOLD):
+        lane = OpenItem.Lane.GROUP if effect in GROUP_EFFECTS else OpenItem.Lane.LOAN
+        if effect in (Effect.LOAN_IN, Effect.LOAN_WITHHOLD):
+            owed = _lane_remaining(party, OpenItem.Lane.LOAN, OpenItem.Side.THEY_OWE, currency)
+            if amount > owed:
+                verb = "Удержание" if effect == Effect.LOAN_WITHHOLD else "Возврат"
+                raise ValidationError(f"{verb} больше долга по займу: {party.name} должен {owed:,.2f} {currency}.".replace(",", " "))
+        side = OpenItem.Side.THEY_OWE if effect in (Effect.GROUP_OUT, Effect.LOAN_OUT) else OpenItem.Side.WE_OWE
+        item = add_open_item(document, party, side, lane, amount, operation.name, currency=currency)
+        auto_allocate(item, document)
 
 
 def _money_snapshot(operation, account, amount, effect, counter_account=None, destination_amount=None):
@@ -339,14 +429,7 @@ def record_money(
     if amount <= 0:
         raise ValidationError("Сумма должна быть больше нуля.")
     effect = operation.effect
-    if effect == CashOperation.Effect.PAY_PARTY and (party is None or not party.is_supplier):
-        raise ValidationError("Оплата контрагенту проводится по поставщику.")
-    if effect == CashOperation.Effect.RECEIVE_FROM_PARTY and (party is None or not party.is_customer):
-        raise ValidationError("Поступление проводится по покупателю.")
-    if effect in (CashOperation.Effect.ACCOUNTABLE, CashOperation.Effect.ACCOUNTABLE_RETURN) and (
-        party is None or not party.is_employee
-    ):
-        raise ValidationError("Подотчёт проводится сотруднику.")
+    _check_parties(effect, party, expense_category)
     if effect == CashOperation.Effect.PAY_EXPENSE:
         if party is not None:
             raise ValidationError("Оплата расхода из кассы не создаёт долг. Подотчёт подтверждают отдельно.")
@@ -416,63 +499,17 @@ def record_money(
     account = locked[account.pk]
     if exchange:
         counter_account = locked[counter_account.pk]
-        pair = uuid.uuid4()
-        add_money(document, account, -amount, operation, pair)
-        add_money(document, counter_account, destination_amount, operation, pair)
-    elif effect in (
-        CashOperation.Effect.PAY_PARTY,
-        CashOperation.Effect.PAY_EXPENSE,
-        CashOperation.Effect.SHIPMENT_EXPENSE,
-        CashOperation.Effect.ACCOUNTABLE,
-    ):
-        add_money(document, account, -amount, operation)
-    elif effect in (CashOperation.Effect.RECEIVE_FROM_PARTY, CashOperation.Effect.ACCOUNTABLE_RETURN):
-        add_money(document, account, amount, operation)
-    else:
-        raise ValidationError("Неизвестный вид операции.")
-    if effect == CashOperation.Effect.PAY_PARTY:
-        add_open_item(
-            document,
-            party,
-            OpenItem.Side.THEY_OWE,
-            OpenItem.Lane.PAYABLE,
-            amount,
-            operation.name,
-            currency=account.currency,
-        )
-        _close_supplier_payment(document, party, account.currency, allocations, fifo, auto=fifo is None)
-    elif effect == CashOperation.Effect.RECEIVE_FROM_PARTY:
-        item = add_open_item(
-            document,
-            party,
-            OpenItem.Side.WE_OWE,
-            OpenItem.Lane.RECEIVABLE,
-            amount,
-            operation.name,
-            currency=account.currency,
-        )
-        auto_allocate(item, document)
-    elif effect == CashOperation.Effect.ACCOUNTABLE:
-        add_open_item(
-            document,
-            party,
-            OpenItem.Side.THEY_OWE,
-            OpenItem.Lane.ACCOUNTABLE,
-            amount,
-            operation.name,
-            currency=account.currency,
-        )
-    elif effect == CashOperation.Effect.ACCOUNTABLE_RETURN:
-        item = add_open_item(
-            document,
-            party,
-            OpenItem.Side.WE_OWE,
-            OpenItem.Lane.ACCOUNTABLE,
-            amount,
-            operation.name,
-            currency=account.currency,
-        )
-        auto_allocate(item, document)
+    _post_effect(
+        document,
+        operation=operation,
+        account=account,
+        party=party,
+        amount=amount,
+        counter_account=counter_account if exchange else None,
+        destination_amount=destination_amount if exchange else None,
+        allocations=allocations,
+        fifo=fifo,
+    )
     post_document(
         document,
         snapshot=_money_snapshot(
@@ -648,63 +685,17 @@ def repost_money_document(money, *, actor=None, allocations=None, fifo=False, cu
     account = locked[account.pk]
     if exchange:
         counter_account = locked[counter_account.pk]
-        pair = uuid.uuid4()
-        add_money(document, account, -amount, operation, pair)
-        add_money(document, counter_account, money.destination_amount, operation, pair)
-    elif effect in (
-        CashOperation.Effect.PAY_PARTY,
-        CashOperation.Effect.PAY_EXPENSE,
-        CashOperation.Effect.SHIPMENT_EXPENSE,
-        CashOperation.Effect.ACCOUNTABLE,
-    ):
-        add_money(document, account, -amount, operation)
-    elif effect in (CashOperation.Effect.RECEIVE_FROM_PARTY, CashOperation.Effect.ACCOUNTABLE_RETURN):
-        add_money(document, account, amount, operation)
-    else:
-        raise ValidationError("Неизвестный вид операции.")
-    if effect == CashOperation.Effect.PAY_PARTY:
-        add_open_item(
-            document,
-            party,
-            OpenItem.Side.THEY_OWE,
-            OpenItem.Lane.PAYABLE,
-            amount,
-            operation.name,
-            currency=account.currency,
-        )
-        _close_supplier_payment(document, party, account.currency, allocations, fifo, auto=fifo is None)
-    elif effect == CashOperation.Effect.RECEIVE_FROM_PARTY:
-        item = add_open_item(
-            document,
-            party,
-            OpenItem.Side.WE_OWE,
-            OpenItem.Lane.RECEIVABLE,
-            amount,
-            operation.name,
-            currency=account.currency,
-        )
-        auto_allocate(item, document)
-    elif effect == CashOperation.Effect.ACCOUNTABLE:
-        add_open_item(
-            document,
-            party,
-            OpenItem.Side.THEY_OWE,
-            OpenItem.Lane.ACCOUNTABLE,
-            amount,
-            operation.name,
-            currency=account.currency,
-        )
-    elif effect == CashOperation.Effect.ACCOUNTABLE_RETURN:
-        item = add_open_item(
-            document,
-            party,
-            OpenItem.Side.WE_OWE,
-            OpenItem.Lane.ACCOUNTABLE,
-            amount,
-            operation.name,
-            currency=account.currency,
-        )
-        auto_allocate(item, document)
+    _post_effect(
+        document,
+        operation=operation,
+        account=account,
+        party=party,
+        amount=amount,
+        counter_account=counter_account if exchange else None,
+        destination_amount=money.destination_amount if exchange else None,
+        allocations=allocations,
+        fifo=fifo,
+    )
     if actor is not None and document.actor_id is None:
         document.actor = actor
         document.save(update_fields=["actor"])
@@ -772,7 +763,8 @@ def deactivate_expense_category(category, *, actor=None):
     return category
 
 
-# Operations whose documents are changed on their own form. Accountable advances have no form yet.
+# Operations whose documents are changed on their own form. Accountable money and a withholding
+# from salary are changed by deleting the document and entering a new one.
 EDITABLE_EFFECTS = (
     CashOperation.Effect.PAY_PARTY,
     CashOperation.Effect.RECEIVE_FROM_PARTY,
@@ -780,6 +772,11 @@ EDITABLE_EFFECTS = (
     CashOperation.Effect.SHIPMENT_EXPENSE,
     CashOperation.Effect.TRANSFER,
     CashOperation.Effect.CONVERT,
+    CashOperation.Effect.GROUP_OUT,
+    CashOperation.Effect.GROUP_IN,
+    CashOperation.Effect.LOAN_OUT,
+    CashOperation.Effect.LOAN_IN,
+    CashOperation.Effect.INCOME,
 )
 
 
@@ -789,6 +786,8 @@ def money_edit_blocker(money):
         return "Документ отменён и остаётся в журнале. Изменить его нельзя."
     if money.sale_id:
         return f"Эта оплата принята в продаже {money.sale.document.number}. Измените её в продаже."
+    if money.operation.effect == CashOperation.Effect.LOAN_WITHHOLD:
+        return "Удержание из зарплаты меняется удалением и новой записью."
     if money.operation.effect not in EDITABLE_EFFECTS:
         return "Подотчётные документы меняются удалением и новой записью."
     if money.operation.effect == CashOperation.Effect.PAY_EXPENSE and money.party_id:
@@ -843,22 +842,21 @@ def update_money(
         raise ValidationError("Сумма должна быть больше нуля.")
     if party is not None:
         require_active(party)
-    if effect == CashOperation.Effect.PAY_PARTY and (party is None or not party.is_supplier):
-        raise ValidationError("Оплата контрагенту проводится по поставщику.")
-    if effect == CashOperation.Effect.RECEIVE_FROM_PARTY and (party is None or not party.is_customer):
-        raise ValidationError("Поступление проводится по покупателю.")
     if effect == CashOperation.Effect.PAY_EXPENSE:
         party = None
+    if effect not in (CashOperation.Effect.PAY_EXPENSE, CashOperation.Effect.SHIPMENT_EXPENSE, CashOperation.Effect.INCOME):
+        expense_category = None
+    _check_parties(effect, party, expense_category)
+    if effect == CashOperation.Effect.PAY_EXPENSE:
         order, shipment = _expense_link(order, shipment)
     elif effect == CashOperation.Effect.SHIPMENT_EXPENSE:
         if expense_category is None:
             raise ValidationError("Укажите статью расхода.")
-        require_active(expense_category)
         if shipment is None and order is None:
             raise ValidationError("Укажите поставку или спецификацию.")
         order, shipment = _expense_link(order, shipment)
     else:
-        order, shipment, expense_category = None, None, None
+        order, shipment = None, None
     if external_reference:
         duplicate = MoneyDocument.objects.filter(
             account=account, external_reference=external_reference, document__reversal__isnull=True

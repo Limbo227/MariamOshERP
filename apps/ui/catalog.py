@@ -104,11 +104,15 @@ class ProductForm(StyledModelForm):
 class PartyForm(StyledModelForm):
     class Meta:
         model = Party
-        fields = ["name", "inn", "is_supplier", "is_customer", "is_employee", "active", "note"]
+        fields = ["name", "inn", "is_supplier", "is_customer", "is_employee", "is_group", "active", "note"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["inn"].help_text = "Необязательно. Подойдёт ИНН любой страны: Кыргызстан, Россия, Казахстан."
+        self.fields["is_group"].help_text = (
+            "Наше предприятие: МПЗ, Комбикорм, гостиница… Деньги, переданные ему из кассы, — не расход, "
+            "а долг между предприятиями."
+        )
         self.inn_note = ""
 
     def clean_inn(self):
@@ -351,6 +355,8 @@ def party_list(request):
         qs = qs.filter(is_customer=True)
     elif role == "employee":
         qs = qs.filter(is_employee=True)
+    elif role == "group":
+        qs = qs.filter(is_group=True)
     if active == "1":
         qs = qs.filter(active=True)
     elif active == "0":

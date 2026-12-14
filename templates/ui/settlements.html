@@ -1,0 +1,91 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Займы и предприятия группы{% endblock %}
+{% block breadcrumb %}Финансы / Займы и предприятия группы{% endblock %}
+{% block heading %}Займы и предприятия группы{% endblock %}
+{% block content %}
+  {% include "ui/_finance_tabs.html" %}
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+    <p class="max-w-3xl text-sm text-slate-600">Кто кому должен. Деньги, переданные в наши предприятия, и займы людям — не расход: их должны вернуть. Займ закрывается возвратом в кассу или удержанием из зарплаты.</p>
+    <div class="flex flex-wrap gap-2">
+      <a class="btn-primary" href="{% url 'group_out_create' %}">{% icon "plus" "h-4 w-4" %}Передать в предприятие</a>
+      <a class="btn-ghost" href="{% url 'loan_give' %}">Выдать займ</a>
+      <a class="btn-ghost" href="{% url 'settlement_opening' %}">Начальный остаток</a>
+    </div>
+  </div>
+  <div class="mb-6 grid gap-3 sm:grid-cols-3">
+    <div class="card p-4"><span class="text-sm text-slate-500">Предприятия группы должны нам</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ group_owed|money }}</p></div>
+    <div class="card p-4"><span class="text-sm text-slate-500">Мы должны предприятиям группы</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ group_owe|money }}</p></div>
+    <div class="card p-4"><span class="text-sm text-slate-500">Люди должны по займам</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ loans_total|money }}</p></div>
+  </div>
+  <div class="grid gap-6 xl:grid-cols-2">
+    <section>
+      <h2 class="mb-2 text-base font-semibold">Предприятия группы</h2>
+      <div class="card overflow-x-auto">
+        <table class="data-table">
+          <thead><tr><th>Предприятие</th><th class="text-right">Должно нам</th><th class="text-right">Мы должны</th><th><span class="sr-only">Действия</span></th></tr></thead>
+          <tbody>
+            {% for row in groups %}
+              <tr data-href="{% url 'settlements' %}?party={{ row.party.pk }}&lane=GROUP">
+                <td><a class="underline" href="{% url 'settlements' %}?party={{ row.party.pk }}&lane=GROUP">{{ row.party.name }}</a></td>
+                <td class="text-right tabular-nums">{% if row.owed %}{{ row.owed|money }}{% endif %}</td>
+                <td class="text-right tabular-nums">{% if row.owe %}{{ row.owe|money }}{% endif %}</td>
+                <td class="text-right">{% include "ui/_row_menu.html" with items=row.menu %}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="4" class="px-3 py-6 text-center text-slate-500">Нет предприятий группы. Отметьте «Предприятие группы» в карточке контрагента: МПЗ, Комбикорм и другие.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section>
+      <div class="mb-2 flex items-center justify-between gap-2">
+        <h2 class="text-base font-semibold">Займы людям</h2>
+        <a class="text-sm underline" href="?{% if not show_closed %}closed=1{% endif %}">{% if show_closed %}Скрыть закрытые{% else %}Показать закрытые{% endif %}</a>
+      </div>
+      <div class="card overflow-x-auto">
+        <table class="data-table">
+          <thead><tr><th>Кто</th><th class="text-right">Должен</th><th><span class="sr-only">Действия</span></th></tr></thead>
+          <tbody>
+            {% for row in loans %}
+              <tr data-href="{% url 'settlements' %}?party={{ row.party.pk }}&lane=LOAN">
+                <td><a class="underline" href="{% url 'settlements' %}?party={{ row.party.pk }}&lane=LOAN">{{ row.party.name }}</a></td>
+                <td class="text-right tabular-nums">{{ row.balance|money }}</td>
+                <td class="text-right">{% include "ui/_row_menu.html" with items=row.menu %}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="3" class="px-3 py-6 text-center text-slate-500">Открытых займов нет.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  {% if ledger %}
+    <section class="mt-6" id="history">
+      <h2 class="mb-2 text-base font-semibold">{{ ledger.title }}: {{ ledger.party.name }}</h2>
+      <div class="card overflow-x-auto">
+        <table class="data-table">
+          <thead><tr><th>Дата</th><th>Документ</th><th>Что</th><th class="text-right">{% if ledger.lane == "GROUP" %}Передали им{% else %}Выдали{% endif %}</th><th class="text-right">{% if ledger.lane == "GROUP" %}Получили от них{% else %}Вернул или удержано{% endif %}</th><th class="text-right">Остаток</th><th>Комментарий</th></tr></thead>
+          <tbody>
+            {% for row in ledger.rows %}
+              <tr {% if row.money %}data-href="{% url 'money_detail' row.money.pk %}"{% endif %}>
+                <td class="whitespace-nowrap">{{ row.item.effective_date|date:"d/m/Y" }}</td>
+                <td class="whitespace-nowrap">{% if row.money %}<a class="underline" href="{% url 'money_detail' row.money.pk %}">{{ row.item.document.number }}</a>{% else %}{{ row.item.document.number }}{% endif %}</td>
+                <td>{{ row.what }}</td>
+                <td class="text-right tabular-nums">{% if row.gave %}{{ row.gave|money }}{% endif %}</td>
+                <td class="text-right tabular-nums">{% if row.got %}{{ row.got|money }}{% endif %}</td>
+                <td class="text-right tabular-nums">{{ row.balance|money }}</td>
+                <td class="max-w-xs text-slate-600">{{ row.note|truncatechars:70 }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="7" class="px-3 py-6 text-center text-slate-500">Документов нет.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-2 text-sm text-slate-600">Остаток больше нуля — {% if ledger.lane == "GROUP" %}предприятие должно нам{% else %}человек должен нам{% endif %}, меньше нуля — мы должны.</p>
+    </section>
+  {% endif %}
+{% endblock %}

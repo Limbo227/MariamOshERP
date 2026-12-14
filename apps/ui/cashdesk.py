@@ -17,7 +17,6 @@ from apps.finance.models import (
     BankLine,
     BankStatement,
     CashOperation,
-    ExpenseCategory,
     MoneyAccount,
     MoneyDocument,
     MoneyMove,
@@ -40,6 +39,7 @@ from apps.finance.statements import (
 )
 from apps.procurement.models import Shipment
 from apps.sales.models import Sale
+from apps.ui.cashforms import article_field, articles, next_url
 from apps.ui.fields import StyledForm, date_field, money_field, parse_day
 from apps.ui.formatting import format_money
 from apps.ui.http import erp_page, error_text, pager
@@ -164,7 +164,7 @@ class AdvanceForm(StyledForm):
 
 class ReportForm(StyledForm):
     advance = forms.ModelChoiceField(label="Из какого подотчёта", queryset=OpenItem.objects.none())
-    article = forms.ModelChoiceField(label="Статья расхода", queryset=ExpenseCategory.objects.none())
+    article = article_field("Статья расхода")
     amount = money_field("Сумма по чеку")
     effective_date = date_field("Дата")
     shipment = forms.ModelChoiceField(label="Поставка пшеницы", queryset=Shipment.objects.none(), required=False)
@@ -177,7 +177,7 @@ class ReportForm(StyledForm):
             f"{item.party.name} — {item.document.number} от {item.effective_date:%d/%m/%Y}, "
             f"осталось {format_money(item_remaining(item))} {item.currency}"
         )
-        self.fields["article"].queryset = ExpenseCategory.objects.filter(active=True).order_by("name")
+        self.fields["article"].queryset = articles()
         self.fields["shipment"].queryset = Shipment.objects.select_related("order__contract").order_by("-pk")
         self.fields["shipment"].label_from_instance = lambda s: f"Поставка №{s.pk}" + (
             f" ({s.order.contract.number} / {s.order.specification_number})" if s.order.contract_id else ""
@@ -243,7 +243,7 @@ def accountable_issue(request):
             form.add_error(None, error_text(exc))
         else:
             messages.success(request, f"Выдано под отчёт {money.party.name}: {format_money(money.amount)} {money.account.currency}.")
-            return redirect("accountable_list")
+            return redirect(next_url(request, reverse("accountable_list")))
     return render(
         request,
         "ui/cash_form.html",
@@ -294,7 +294,10 @@ def accountable_report(request):
 
 @erp_page
 def accountable_return(request):
-    form = AdvanceForm(request.POST or None, initial={"party": request.GET.get("party") or None})
+    initial = {"party": request.GET.get("party") or None}
+    if (request.GET.get("account") or "").isdigit():
+        initial["account"] = int(request.GET["account"])
+    form = AdvanceForm(request.POST or None, initial=initial)
     form.fields["account"].label = "Куда вернул"
     form.fields["note"].label = "Комментарий"
     if request.method == "POST" and form.is_valid():
@@ -313,7 +316,7 @@ def accountable_return(request):
             form.add_error(None, error_text(exc))
         else:
             messages.success(request, f"Возврат подотчёта от {money.party.name}: {format_money(money.amount)} в {money.account.name}.")
-            return redirect("accountable_list")
+            return redirect(next_url(request, reverse("accountable_list")))
     return render(
         request,
         "ui/cash_form.html",
@@ -470,7 +473,7 @@ def bank_statements(request):
     page, query = pager(request, lines, per_page=50)
     customers = list(Party.objects.filter(is_customer=True, active=True).order_by("name"))
     suppliers = list(Party.objects.filter(is_supplier=True, active=True).order_by("name"))
-    articles = list(ExpenseCategory.objects.filter(active=True).order_by("name"))
+    spend = list(articles())
     all_accounts = _accounts()
     rows = []
     for line in page:
@@ -481,7 +484,7 @@ def bank_statements(request):
                 "line": line,
                 "suggested": chosen_value,
                 "reason": reason,
-                "groups": choices_for(line, customers=customers, suppliers=suppliers, articles=articles, accounts=all_accounts)
+                "groups": choices_for(line, customers=customers, suppliers=suppliers, articles=spend, accounts=all_accounts)
                 if new
                 else [],
             }
@@ -669,12 +672,13 @@ def deposit_create(request):
                 f"Взнос наличных {money.document.number}: {format_money(money.amount)} {money.account.currency} "
                 f"из «{money.account.name}» на «{money.counter_account.name}». Это не расход и не приход.",
             )
-            return redirect(f"{reverse('cash_book')}?account={money.account_id}")
+            return redirect(next_url(request, f"{reverse('cash_book')}?account={money.account_id}"))
     return render(
         request,
         "ui/cash_form.html",
         {
             "form": form,
+            "cancel_url": next_url(request, reverse("cash_out")),
             "heading": "Взнос наличных в банк",
             "note": "Наличные из кассы вносятся на счёт в банке. Это перевод между своими деньгами — не расход и не приход. "
             "Когда загрузите выписку, строка «Пополнение счёта» на ту же дату и сумму найдётся в учёте сама.",

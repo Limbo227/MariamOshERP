@@ -82,7 +82,9 @@
       list.style.top = "0px";
       var width = list.offsetWidth;
       var height = list.offsetHeight;
-      var left = Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8));
+      // A «Создать» menu opens to the right of its button; a row menu «⋮» to the left.
+      var start = menu.dataset.menuAlign === "left" ? box.left : box.right - width;
+      var left = Math.max(8, Math.min(start, window.innerWidth - width - 8));
       var top = box.bottom + 4;
       if (top + height > window.innerHeight - 8) top = Math.max(8, box.top - height - 4);
       list.style.left = left + "px";

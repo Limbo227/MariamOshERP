@@ -12,6 +12,7 @@
           <option value="supplier" {% if role == "supplier" %}selected{% endif %}>Поставщики</option>
           <option value="customer" {% if role == "customer" %}selected{% endif %}>Покупатели</option>
           <option value="employee" {% if role == "employee" %}selected{% endif %}>Сотрудники</option>
+          <option value="group" {% if role == "group" %}selected{% endif %}>Предприятия группы</option>
         </select>
       </label>
       <label class="text-sm">Состояние
@@ -33,6 +34,7 @@
         <th class="px-3 py-2 font-medium">Поставщик</th>
         <th class="px-3 py-2 font-medium">Покупатель</th>
         <th class="px-3 py-2 font-medium">Сотрудник</th>
+        <th class="px-3 py-2 font-medium">Предприятие группы</th>
         <th class="px-3 py-2 font-medium">Состояние</th>
         <th class="px-3 py-2 text-right font-medium">Действия</th>
       </tr></thead>
@@ -44,11 +46,12 @@
             <td class="px-3 py-2">{% if party.is_supplier %}Да{% else %}Нет{% endif %}</td>
             <td class="px-3 py-2">{% if party.is_customer %}Да{% else %}Нет{% endif %}</td>
             <td class="px-3 py-2">{% if party.is_employee %}Да{% else %}Нет{% endif %}</td>
+            <td class="px-3 py-2">{% if party.is_group %}Да{% else %}Нет{% endif %}</td>
             <td class="px-3 py-2">{% if party.active %}Активен{% else %}Отключён{% endif %}</td>
             <td class="px-3 py-2">{% url 'party_edit' party.pk as edit_url %}{% url 'party_delete' party.pk as delete_url %}{% include "ui/_actions.html" with edit=edit_url delete=delete_url confirm="Удалить контрагента? Если он уже в документах, удалить не получится." %}</td>
           </tr>
         {% empty %}
-          <tr><td colspan="7" class="px-3 py-8 text-center text-slate-500">Контрагентов нет.</td></tr>
+          <tr><td colspan="8" class="px-3 py-8 text-center text-slate-500">Контрагентов нет.</td></tr>
         {% endfor %}
       </tbody>
     </table>

@@ -1,17 +1,21 @@
 {% extends "ui/shell.html" %}
 {% load ui_format %}
-{% block title %}Расход{% endblock %}
-{% block breadcrumb %}Финансы / Расход{% endblock %}
-{% block heading %}Расход из кассы или с банка{% endblock %}
+{% block title %}{{ heading|default:"Расход" }}{% endblock %}
+{% block breadcrumb %}Финансы / Расходы{% endblock %}
+{% block heading %}{{ heading|default:"Расход из кассы или с банка" }}{% endblock %}
 {% block content %}
   {% include "ui/_finance_tabs.html" %}
-  <p class="mb-4 max-w-2xl text-sm text-slate-600">Деньги уходят со счёта сразу. Статья говорит, на что они ушли. Если расход по поставке пшеницы (разгрузка, ЖД тариф, таможня) — выберите поставку, он войдёт в её стоимость. Долг поставщику расход не меняет.</p>
+  {% if owner %}
+    <p class="mb-4 max-w-2xl text-sm text-slate-600">Деньги собственнику и его личные расходы. В отчёте «Движение денег» они идут отдельной строкой «Собственник» и не входят в расходы предприятия.</p>
+  {% else %}
+    <p class="mb-4 max-w-2xl text-sm text-slate-600">Деньги уходят со счёта сразу. Статья говорит, на что они ушли. Передачу в МПЗ, Комбикорм и другие наши предприятия проводите как «Передача предприятию группы», займ работнику — как «Выдача займа»: это не расходы. Если расход по поставке пшеницы (разгрузка, ЖД тариф, таможня) — выберите поставку, он войдёт в её стоимость.</p>
+  {% endif %}
   <form method="post" class="card max-w-xl space-y-4 p-5">
     {% csrf_token %}
     {% include "ui/_form_fields.html" %}
     <div class="flex flex-wrap gap-2">
       <button class="btn-primary" data-confirm="Провести расход?">{% icon "check" "h-4 w-4" %}Провести</button>
-      <a class="btn-ghost" href="{% url 'cash_book' %}">Отмена</a>
+      <a class="btn-ghost" href="{% if cancel_url %}{{ cancel_url }}{% else %}{% url 'cash_book' %}{% endif %}">Отмена</a>
     </div>
   </form>
 {% endblock %}

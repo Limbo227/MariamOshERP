@@ -106,6 +106,8 @@ class Party(models.Model):
     is_supplier = models.BooleanField("Поставщик", default=False)
     is_customer = models.BooleanField("Покупатель", default=False)
     is_employee = models.BooleanField("Сотрудник", default=False)
+    # One of our own companies (МПЗ, Комбикорм, a hotel…): cash handed over to it is not an expense.
+    is_group = models.BooleanField("Предприятие группы", default=False)
     active = models.BooleanField("Активен", default=True)
     note = models.TextField("Заметка", blank=True)
 
@@ -114,7 +116,7 @@ class Party(models.Model):
         ordering = ["name"]
         constraints = [
             models.CheckConstraint(
-                condition=Q(is_supplier=True) | Q(is_customer=True) | Q(is_employee=True),
+                condition=Q(is_supplier=True) | Q(is_customer=True) | Q(is_employee=True) | Q(is_group=True),
                 name="party_has_role",
             ),
         ]
@@ -123,8 +125,8 @@ class Party(models.Model):
 
     def clean(self):
         self.inn = normalize_inn(self.inn)
-        if not self.is_supplier and not self.is_customer and not self.is_employee:
-            raise ValidationError("Отметьте поставщика, покупателя или сотрудника.")
+        if not (self.is_supplier or self.is_customer or self.is_employee or self.is_group):
+            raise ValidationError("Отметьте поставщика, покупателя, сотрудника или предприятие группы.")
 
     def save(self, *args, **kwargs):
         self.full_clean()

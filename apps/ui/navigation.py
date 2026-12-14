@@ -55,7 +55,10 @@ SECTIONS = [
         "label": "Финансы",
         "icon": "wallet",
         "items": [
+            ("cash_in", "Поступления в кассу"),
+            ("cash_out", "Расходы из кассы"),
             ("cash_book", "Кассовая книга"),
+            ("settlements", "Займы и предприятия группы"),
             ("bank_statements", "Выписки банка"),
             ("accountable_list", "Подотчёт"),
             ("finance_home", "Журнал денег"),
@@ -64,8 +67,13 @@ SECTIONS = [
         ],
         "create": [
             ("customer_receipt_create", "Поступление от покупателя"),
-            ("payment_create", "Оплата поставщику"),
+            ("income_create", "Прочее поступление"),
             ("expense_create", "Расход по статье"),
+            ("payment_create", "Оплата поставщику"),
+            ("group_out_create", "Передача предприятию группы"),
+            ("group_in_create", "Поступление от предприятия группы"),
+            ("loan_give", "Выдача займа"),
+            ("loan_return", "Возврат займа"),
             ("shipment_expense_create", "Расход по поставке"),
             ("accountable_issue", "Выдача под отчёт"),
             ("deposit_create", "Взнос наличных в банк"),
@@ -84,10 +92,11 @@ SECTIONS = [
         "label": "Отчёты",
         "icon": "chart",
         "items": [
+            ("report_cashflow", "Движение денег"),
+            ("report_money", "Остатки денег"),
             ("report_procurement", "Закупки"),
             ("report_shipments", "Поставки"),
             ("report_suppliers", "Долги поставщикам"),
-            ("report_money", "Деньги"),
         ],
     },
     {

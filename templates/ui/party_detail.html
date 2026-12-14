@@ -13,6 +13,7 @@
     <div><dt class="text-xs text-slate-500">Поставщик</dt><dd>{% if party.is_supplier %}Да{% else %}Нет{% endif %}</dd></div>
     <div><dt class="text-xs text-slate-500">Покупатель</dt><dd>{% if party.is_customer %}Да{% else %}Нет{% endif %}</dd></div>
     <div><dt class="text-xs text-slate-500">Сотрудник</dt><dd>{% if party.is_employee %}Да{% else %}Нет{% endif %}</dd></div>
+    <div><dt class="text-xs text-slate-500">Предприятие группы</dt><dd>{% if party.is_group %}Да{% else %}Нет{% endif %}</dd></div>
     <div><dt class="text-xs text-slate-500">Состояние</dt><dd>{% if party.active %}Активен{% else %}Отключён{% endif %}</dd></div>
     <div class="sm:col-span-2"><dt class="text-xs text-slate-500">Заметка</dt><dd>{{ party.note|default:"—" }}</dd></div>
   </dl>

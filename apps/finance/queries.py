@@ -19,13 +19,9 @@ def item_remaining(item):
 
 
 def party_position(party):
-    """Open supplier debt and open customer debt, kept apart by currency."""
+    """Open debts of one party, by kind of settlement and currency."""
 
-    lanes = {
-        OpenItem.Lane.PAYABLE: {},
-        OpenItem.Lane.RECEIVABLE: {},
-        OpenItem.Lane.ACCOUNTABLE: {},
-    }
+    lanes = {lane: {} for lane in OpenItem.Lane.values}
     items = []
     for item in OpenItem.objects.filter(party=party).order_by("effective_date", "pk"):
         left = item_remaining(item)
@@ -39,6 +35,8 @@ def party_position(party):
         "payable": lanes[OpenItem.Lane.PAYABLE],
         "receivable": lanes[OpenItem.Lane.RECEIVABLE],
         "accountable": lanes[OpenItem.Lane.ACCOUNTABLE],
+        "group": lanes[OpenItem.Lane.GROUP],
+        "loan": lanes[OpenItem.Lane.LOAN],
         "items": items,
     }
 
