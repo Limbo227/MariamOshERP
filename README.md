@@ -24,7 +24,7 @@ Leave that last window open. Stop the site with Ctrl+C. Stop PostgreSQL later wi
 
 `scripts\check.ps1` runs Ruff, Django checks, a migration drift check and the PostgreSQL tests, twice: as Мариам-Ош and as МПЗ, which has no «Мука» section. Tests use a separate database and do not write into the company database. `pytest --erp-company dy` runs them as another company.
 
-Without `ERP_COMPANY` the program runs from `.env` as one company with every section on, with no prefix in document numbers. To run as a company of `config/companies.json`, put its secrets file `<code>.env` (the same lines as `.env`) into `..\MariamERP-secrets\` or the folder named by `ERP_SECRETS_DIR`, then `$env:ERP_COMPANY = 'oil'` before `manage.py`.
+Without `ERP_COMPANY` the program runs from `.env` as one company with every section on, with no prefix in document numbers. To run as a company of `config/companies.json`, put its secrets file `<code>.env` (the same lines as `.env`) into `..\MariamERP-secrets\` or the folder named by `ERP_SECRETS_DIR`, then `$env:ERP_COMPANY = 'oil'` before `manage.py`. `scripts\run-local.ps1` starts PostgreSQL and every company that has a secrets file, each in its own window on its port (`-Company oil` for one).
 
 Open http://127.0.0.1:8000/ for the Russian workplace and http://127.0.0.1:8000/admin/ for the technical admin.
 
