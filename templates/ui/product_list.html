@@ -22,7 +22,7 @@
       </label>
       <button class="btn-ghost">Найти</button>
     </form>
-    <a class="btn-primary" href="{% url 'product_create' %}">Добавить товар</a>
+    {% if can.product_create %}<a class="btn-primary" href="{% url 'product_create' %}">Добавить товар</a>{% endif %}
   </div>
   <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
     <table class="min-w-full text-sm">

@@ -4,7 +4,7 @@
 {% block breadcrumb %}Справочники / {{ title }}{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
 {% block content %}
-  <div class="mb-4"><a class="btn-primary" href="{% url 'account_create' kind %}">Добавить</a></div>
+  {% if can.account_create %}<div class="mb-4"><a class="btn-primary" href="{% url 'account_create' kind %}">Добавить</a></div>{% endif %}
   <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
     <table class="min-w-full text-sm">
       <thead class="bg-slate-50 text-left text-slate-500"><tr>

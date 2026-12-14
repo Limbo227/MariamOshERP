@@ -28,6 +28,7 @@ from apps.procurement.services import (
     unpost_shipment,
 )
 from apps.quality.services import wagon_states
+from apps.ui.access import has_right
 from apps.ui.fields import LooseDecimalField, StyledForm, date_field, parse_day, qty_field
 from apps.ui.figures import fill_percent, order_figures
 from apps.ui.formatting import format_money, format_qty, unit_label
@@ -39,6 +40,7 @@ from apps.ui.http import (
     show_cancelled,
     without_cancelled,
 )
+from apps.ui.roles import PURCHASE_PRICES
 
 
 class ShipmentForm(StyledForm):
@@ -682,7 +684,8 @@ def receipt_create(request):
                     )
                     return redirect("receipt_detail", receipt.pk)
             if form.is_valid():
-                preview = _preview_text(form.cleaned_data["purchase_line"], form.cleaned_data["quantity"])
+                if has_right(request.user, PURCHASE_PRICES):
+                    preview = _preview_text(form.cleaned_data["purchase_line"], form.cleaned_data["quantity"])
                 context = line_context(form.cleaned_data["purchase_line"])
         elif request.GET.get("line"):
             line = order.lines.filter(pk=request.GET.get("line")).select_related("product", "order").first()
@@ -725,6 +728,10 @@ def receipt_detail(request, pk):
     debts = []
     for item in OpenItem.objects.filter(document=receipt.document):
         debts.append({"item": item, "left": item_remaining(item)})
+    if not has_right(request.user, PURCHASE_PRICES):
+        # Quantities only: the purchase price and the debt it makes are not shown.
+        lines = [{"line": row["line"], "amount": None} for row in lines]
+        payable, debts = None, []
     try:
         reversal = receipt.document.reversal
     except ObjectDoesNotExist:

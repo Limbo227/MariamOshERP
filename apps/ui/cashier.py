@@ -12,8 +12,9 @@ from django.utils import timezone
 from apps.core.models import Document, Party
 from apps.core.services import record_opening
 from apps.finance.cashflow import KIND_LABELS, cash_flow, journal, scope_accounts, scope_choices
-from apps.finance.models import CashOperation, ExpenseCategory, ExpenseGroup, MoneyAccount, OpenItem
+from apps.finance.models import CashOperation, ExpenseCategory, ExpenseGroup, OpenItem
 from apps.finance.services import group_balance, loan_balance, record_money
+from apps.ui.access import default_account, fit_accounts, may_handle_money, money_kinds
 from apps.ui.cashforms import (
     GroupInForm,
     GroupOutForm,
@@ -28,7 +29,7 @@ from apps.ui.cashforms import (
 from apps.ui.fields import parse_day
 from apps.ui.formatting import format_money
 from apps.ui.http import erp_page, error_text, show_cancelled
-from apps.ui.sections import page_enabled
+from apps.ui.sections import page_allowed
 
 ZERO = Decimal("0")
 
@@ -60,11 +61,11 @@ def _period(request):
     return (end, start) if end < start else (start, end)
 
 
-def _create_links(direction, chosen, back):
+def _create_links(direction, chosen, back, user):
     single = chosen[0] if len(chosen) == 1 else None
     links = []
     for name, label, extra in CREATE_OUT if direction == "out" else CREATE_IN:
-        if not page_enabled(name):
+        if not page_allowed(name, user):
             continue
         query = {key: value for key, value in extra.items() if key != "to"}
         if single is not None:
@@ -77,7 +78,7 @@ def _create_links(direction, chosen, back):
 @erp_page
 def cash_journal(request, direction):
     """«Поступления» or «Выплаты» of a cash desk for a period, with what each line was and the totals by kind."""
-    accounts, choices = scope_choices()
+    accounts, choices = scope_choices(money_kinds(request.user))
     scope = request.GET.get("account", "")
     chosen = scope_accounts(scope, accounts)
     start, end = _period(request)
@@ -149,7 +150,7 @@ def cash_journal(request, direction):
             "keep": [(key, request.GET[key]) for key in ("kind", "article", "group", "party") if request.GET.get(key)],
             "q": q,
             "cancelled": cancelled,
-            "create": _create_links(direction, chosen, request.get_full_path()),
+            "create": _create_links(direction, chosen, request.get_full_path(), request.user),
         },
     )
 
@@ -215,7 +216,7 @@ def _initial(request):
         if (request.GET.get(key) or "").isdigit():
             initial[key] = int(request.GET[key])
     if "account" not in initial:
-        cash = MoneyAccount.objects.filter(active=True, kind=MoneyAccount.Kind.CASH).order_by("pk").first()
+        cash = default_account(request.user)
         if cash is not None:
             initial["account"] = cash.pk
     return initial
@@ -244,6 +245,8 @@ def _done_message(money):
 def cash_document_create(request, kind):
     code, form_class, heading, note, button = DOCUMENTS[kind]
     form = form_class(request.POST or None, initial=_initial(request))
+    effect = CashOperation.objects.filter(code=code).values_list("effect", flat=True).first()
+    fit_accounts(form, request.user, effect)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
@@ -283,11 +286,20 @@ def cash_document_create(request, kind):
 # ---------- Займы и предприятия группы ----------
 
 
-def _party_ledger(party, lane):
-    """Every document of this party in this kind of settlement, with the balance after each one."""
+def _party_ledger(party, lane, user):
+    """Every document of this party in this kind of settlement, with the balance after each one.
+
+    A money document opens from the row only if the person may open it (another kind of account: no link).
+    """
     items = (
         OpenItem.objects.filter(party=party, lane=lane)
-        .select_related("document", "document__money__operation", "document__reverses")
+        .select_related(
+            "document",
+            "document__money__operation",
+            "document__money__account",
+            "document__money__counter_account",
+            "document__reverses",
+        )
         .order_by("effective_date", "pk")
     )
     rows = []
@@ -299,7 +311,7 @@ def _party_ledger(party, lane):
         rows.append(
             {
                 "item": item,
-                "money": money,
+                "money": money if money is not None and may_handle_money(user, money) else None,
                 "gave": item.amount if sign > 0 else None,
                 "got": item.amount if sign < 0 else None,
                 "balance": balance,
@@ -357,7 +369,7 @@ def settlements(request):
             "party": party,
             "lane": lane,
             "title": "Расчёты с предприятием группы" if lane == OpenItem.Lane.GROUP else "Займы",
-            "rows": _party_ledger(party, lane),
+            "rows": _party_ledger(party, lane, request.user),
         }
     return render(
         request,
@@ -419,7 +431,7 @@ def settlement_opening(request):
 
 @erp_page
 def report_cashflow(request):
-    accounts, choices = scope_choices()
+    accounts, choices = scope_choices(money_kinds(request.user))
     scope = request.GET.get("account", "") or "all"
     chosen = scope_accounts(scope, accounts, default="all")
     start, end = _period(request)

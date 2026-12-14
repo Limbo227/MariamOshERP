@@ -42,7 +42,7 @@
       {% endif %}
       {% if preview %}<p class="rounded-md bg-slate-50 px-3 py-2 text-sm">{{ preview }}</p>{% endif %}
       <div class="flex flex-wrap gap-2">
-        <button name="action" value="preview" class="btn-ghost">Показать сумму долга</button>
+        {% if right.purchase_prices %}<button name="action" value="preview" class="btn-ghost">Показать сумму долга</button>{% endif %}
         <button name="action" value="post" class="btn-primary" data-confirm="Провести приёмку? Остаток и долг поставщику будут записаны.">Провести приёмку</button>
       </div>
     </form>

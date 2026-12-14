@@ -196,11 +196,37 @@ def tab_class(request, *names):
     return "whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm text-slate-600 no-underline hover:text-slate-900"
 
 
+def _url_allowed(url, request):
+    from urllib.parse import urlsplit
+
+    from django.urls import Resolver404, resolve
+
+    from apps.ui.sections import page_allowed
+
+    try:
+        name = resolve(urlsplit(url).path).url_name
+    except Resolver404:
+        return True
+    return name is None or page_allowed(name, request.user)
+
+
+@register.filter
+def if_allowed(url, request):
+    """The url if the person may open its page, else "" (an action the person cannot use is not shown)."""
+    return url if url and _url_allowed(url, request) else ""
+
+
+@register.filter
+def allowed(items, request):
+    """Menu items [{label, url, ...}] whose page the person may open (apps/ui/sections.page_allowed)."""
+    return [item for item in items or () if _url_allowed(item.get("url", ""), request)]
+
+
 @register.simple_tag
 def sidebar(request):
     from apps.ui.navigation import sidebar as build
 
-    return build(section_of(request), _url_name(request))
+    return build(section_of(request), _url_name(request), request.user)
 
 
 # Line icons (24×24, stroke = currentColor). Same set as the UI prototype.

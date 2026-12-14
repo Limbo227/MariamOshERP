@@ -1,0 +1,43 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% comment %}
+  Home of a person without the boss's overview (apps/ui/views.py): their cash desks or bank
+  accounts and the sections of their role. What the role has no right to is not here.
+{% endcomment %}
+{% block title %}Главная{% endblock %}
+{% block breadcrumb %}Главная{% endblock %}
+{% block heading %}{{ user.get_full_name|default:user.get_username }}{% endblock %}
+{% block content %}
+  {% if roles %}<p class="text-sm text-slate-600">{% if roles|length == 1 %}Должность{% else %}Должности{% endif %}: {{ roles|join:", " }}.</p>{% endif %}
+
+  {% if accounts %}
+    <section class="card mt-4 max-w-3xl overflow-x-auto">
+      <h2 class="flex items-center justify-between p-3 text-base font-semibold">{% if right.cash and not right.bank %}Кассы{% elif right.bank and not right.cash %}Банковские счета{% else %}Деньги на счетах{% endif %} <span class="text-xs font-normal text-slate-500">остаток сейчас</span></h2>
+      <table class="data-table">
+        <thead><tr><th>Касса или счёт</th><th class="text-right">Остаток</th></tr></thead>
+        <tbody>
+          {% for account in accounts %}
+            <tr data-href="{% url 'cash_book' %}?account={{ account.pk }}"><td>{{ account.name }}</td><td class="text-right font-semibold tabular-nums">{{ account.current_balance|money }} {{ account.currency }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% endif %}
+
+  <section class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Разделы">
+    {% for section in sections %}
+      <div class="card p-4">
+        <h2 class="flex items-center gap-2 text-base font-semibold">{% icon section.icon %}<a class="no-underline hover:underline" href="{{ section.url }}">{{ section.label }}</a></h2>
+        <ul class="mt-2 space-y-1 text-sm">
+          {% for link in section.items %}<li><a class="underline" href="{{ link.url }}">{{ link.label }}</a></li>{% endfor %}
+        </ul>
+        {% if section.create %}
+          <p class="mt-3 text-xs text-slate-400">Создать</p>
+          <ul class="mt-1 space-y-1 text-sm">
+            {% for link in section.create %}<li><a class="no-underline hover:underline" href="{{ link.url }}"><span class="font-bold text-accent">+</span> {{ link.label }}</a></li>{% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </section>
+{% endblock %}

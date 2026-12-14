@@ -1,10 +1,18 @@
 {% extends "ui/shell.html" %}
 {% block title %}Нет доступа{% endblock %}
-{% block breadcrumb %}Вход{% endblock %}
+{% block breadcrumb %}Доступ{% endblock %}
 {% block heading %}Нет доступа{% endblock %}
 {% block content %}
   <section class="max-w-xl rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-    <p>Рабочее место открыто сотруднику из группы boss. Этот вход в группу не входит.</p>
-    <p class="mt-3 text-sm text-slate-600">Выйдите и войдите учётной записью руководителя либо попросите администратора добавить текущую запись в группу boss.</p>
+    {% if roles %}
+      <p>Эта страница не входит в {% if roles|length == 1 %}должность{% else %}должности{% endif %} «{{ roles|join:"», «" }}».</p>
+      {% if wanted %}
+        <p class="mt-3 text-sm text-slate-600">Нужно право: {{ wanted|join:" или " }}.</p>
+      {% endif %}
+      <p class="mt-3 text-sm text-slate-600">Если эта работа ваша, попросите руководителя добавить вам должность.</p>
+    {% else %}
+      <p>Этой учётной записи не назначена должность, поэтому рабочее место закрыто.</p>
+      <p class="mt-3 text-sm text-slate-600">Попросите руководителя назначить должность: кассир, оператор или руководитель. Либо выйдите и войдите другой учётной записью.</p>
+    {% endif %}
   </section>
 {% endblock %}

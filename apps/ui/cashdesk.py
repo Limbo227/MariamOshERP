@@ -39,6 +39,7 @@ from apps.finance.statements import (
 )
 from apps.procurement.models import Shipment
 from apps.sales.models import Sale
+from apps.ui.access import default_account, fit_accounts, own_accounts
 from apps.ui.cashforms import article_field, articles, next_url
 from apps.ui.fields import StyledForm, date_field, money_field, parse_day
 from apps.ui.formatting import format_money
@@ -60,7 +61,7 @@ def _accounts():
 @erp_page
 def cash_book(request):
     """Every movement of one cash desk or bank account for a period, with the balance after each line."""
-    accounts = _accounts()
+    accounts = own_accounts(request.user, _accounts())
     chosen = request.GET.get("account", "")
     account = next((a for a in accounts if str(a.pk) == chosen), None)
     if account is None:
@@ -223,10 +224,11 @@ def accountable_issue(request):
     if (request.GET.get("account") or "").isdigit():
         initial["account"] = int(request.GET["account"])
     else:
-        cash = MoneyAccount.objects.filter(active=True, kind=MoneyAccount.Kind.CASH).order_by("pk").first()
+        cash = default_account(request.user)
         if cash is not None:
             initial["account"] = cash.pk
     form = AdvanceForm(request.POST or None, initial=initial)
+    fit_accounts(form, request.user, CashOperation.Effect.ACCOUNTABLE)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:

@@ -1,13 +1,13 @@
 """Sidebar sections, 1C «Такси» style: a section, its lists, and what can be created there.
 
 Each entry is (url name, label). The active section comes from templatetags.ui_format.current_section.
-A page of a company section that is off here (apps/ui/sections.py) is left out; a menu section
-with nothing left disappears.
+A page of a company section that is off here, or that the person has no right to
+(apps/ui/sections.py), is left out; a menu section with nothing left disappears.
 """
 
 from django.urls import NoReverseMatch, reverse
 
-from apps.ui.sections import page_enabled
+from apps.ui.sections import page_allowed
 
 SECTIONS = [
     {"key": "dashboard", "label": "Главная", "icon": "home", "items": [("dashboard", "Обзор")]},
@@ -113,8 +113,8 @@ SECTIONS = [
 ]
 
 
-def _link(name, label, current):
-    if not page_enabled(name):
+def _link(name, label, current, user):
+    if not page_allowed(name, user):
         return None
     try:
         url = reverse(name)
@@ -123,11 +123,13 @@ def _link(name, label, current):
     return {"url": url, "label": label, "active": name == current}
 
 
-def sidebar(active_section, current_name):
+def sidebar(active_section, current_name, user):
     sections = []
     for section in SECTIONS:
-        items = [link for link in (_link(n, label, current_name) for n, label in section["items"]) if link]
-        create = [link for link in (_link(n, label, current_name) for n, label in section.get("create", [])) if link]
+        items = [link for link in (_link(n, label, current_name, user) for n, label in section["items"]) if link]
+        create = [
+            link for link in (_link(n, label, current_name, user) for n, label in section.get("create", [])) if link
+        ]
         if not items and not create:
             continue
         sections.append(

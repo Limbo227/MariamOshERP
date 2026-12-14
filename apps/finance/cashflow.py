@@ -327,13 +327,26 @@ def cash_flow(accounts, start, end):
 # ---------- Which accounts ----------
 
 
-def scope_choices():
-    """Accounts to look at: every cash desk and bank account, all cash desks, everything (in soms)."""
-    accounts = list(MoneyAccount.objects.filter(active=True).order_by("kind", "name"))
+def scope_choices(kinds=None):
+    """Accounts to look at: every cash desk and bank account, all cash desks, everything (in soms).
+
+    `kinds` keeps only cash desks or only bank accounts; None keeps both.
+    """
+    accounts = MoneyAccount.objects.filter(active=True).order_by("kind", "name")
+    if kinds is not None:
+        accounts = accounts.filter(kind__in=kinds)
+    accounts = list(accounts)
     choices = [(str(account.pk), f"{account.name} — {account.currency}") for account in accounts]
-    if sum(1 for account in accounts if account.kind == MoneyAccount.Kind.CASH and account.currency == "KGS") > 1:
-        choices.append(("cash", "Все кассы — KGS"))
-    choices.append(("all", "Все кассы и банки — KGS"))
+    present = {account.kind for account in accounts}
+    cash_in_soms = sum(1 for account in accounts if account.kind == MoneyAccount.Kind.CASH and account.currency == "KGS")
+    if present == {MoneyAccount.Kind.CASH}:
+        choices.append(("all", "Все кассы — KGS"))
+    elif present == {MoneyAccount.Kind.BANK}:
+        choices.append(("all", "Все банковские счета — KGS"))
+    elif present:
+        if cash_in_soms > 1:
+            choices.append(("cash", "Все кассы — KGS"))
+        choices.append(("all", "Все кассы и банки — KGS"))
     return accounts, choices
 
 

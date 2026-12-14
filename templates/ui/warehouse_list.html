@@ -3,7 +3,7 @@
 {% block breadcrumb %}Справочники / Склады{% endblock %}
 {% block heading %}Склады{% endblock %}
 {% block content %}
-  <div class="mb-4"><a class="btn-primary" href="{% url 'warehouse_create' %}">Добавить склад</a></div>
+  {% if can.warehouse_create %}<div class="mb-4"><a class="btn-primary" href="{% url 'warehouse_create' %}">Добавить склад</a></div>{% endif %}
   <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
     <table class="min-w-full text-sm">
       <thead class="bg-slate-50 text-left text-slate-500"><tr>

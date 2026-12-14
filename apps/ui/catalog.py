@@ -10,8 +10,10 @@ from apps.core.models import Organization, Party, normalize_inn
 from apps.finance.models import MoneyAccount, MoneyDocument
 from apps.finance.queries import money_balance
 from apps.inventory.models import ItemKind, Product, ProductCategory, StorageLocation, Warehouse
+from apps.ui.access import money_kinds
 from apps.ui.fields import StyledModelForm
-from apps.ui.http import erp_page, error_text, pager, toggle_active
+from apps.ui.http import erp_page, error_text, forbidden, pager, toggle_active
+from apps.ui.roles import BANK, CASH
 
 
 class CompanyForm(StyledModelForm):
@@ -556,6 +558,8 @@ def account_edit(request, pk):
 @erp_page
 def account_detail(request, pk):
     account = get_object_or_404(MoneyAccount, pk=pk)
+    if account.kind not in money_kinds(request.user):
+        return forbidden(request, CASH if account.kind == MoneyAccount.Kind.CASH else BANK)
     account.current_balance = money_balance(account)
     from apps.core.models import Document
     from apps.finance.models import MoneyMove
