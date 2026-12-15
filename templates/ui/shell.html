@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static ui_format %}
-{% block body_attrs %} data-section="{% section_of request %}"{% endblock %}
+{% block body_attrs %} data-section="{% section_of request %}" data-block="{% block_of request %}"{% endblock %}
 {% block body %}
   <div class="min-h-screen bg-canvas text-ink md:flex">
     <input id="nav-toggle" type="checkbox" class="peer sr-only" data-chrome>
@@ -13,6 +13,12 @@
       <header data-embed-header class="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-white px-4 py-2.5 print:hidden">
         <div class="flex min-w-0 items-center gap-3">
           <label for="nav-toggle" data-chrome class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 text-sm md:hidden">{% icon "menu" "h-4 w-4" %}Меню</label>
+          {# ← → walk where this workplace window has been; static/js/workspace.js shows them in a window only. #}
+          <div class="page-nav print:hidden" data-page-nav hidden>
+            <button type="button" class="page-nav-button" data-page-go="-1" disabled title="Назад">{% icon "back" "h-4 w-4" %}<span class="sr-only">Назад</span></button>
+            <button type="button" class="page-nav-button" data-page-go="1" disabled title="Вперёд">{% icon "forward" "h-4 w-4" %}<span class="sr-only">Вперёд</span></button>
+          </div>
+          <span class="print:hidden">{% favorite_star request %}</span>
           <div class="min-w-0">
             <p class="truncate text-xs text-slate-500">{% block breadcrumb %}Главная{% endblock %}</p>
             <h1 class="truncate text-lg font-semibold text-ink" data-tab-title>{% block heading %}Обзор{% endblock %}</h1>
@@ -37,6 +43,7 @@
   </div>
   <script src="{% static 'js/dates.js' %}"></script>
   <script src="{% static 'js/embedded.js' %}"></script>
+  <script src="{% static 'js/favorites.js' %}"></script>
   <script>
     document.addEventListener("submit", function (event) {
       var form = event.target;

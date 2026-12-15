@@ -1,0 +1,5 @@
+{% load ui_format %}{# One link of a block's panel (templates/ui/workspace.html): the star, then the page. #}
+<li class="ws-link">
+  <button type="button" class="fav-star fav-star-sm{% if link.starred %} is-on{% endif %}" data-star data-url="{{ link.url }}" data-title="{{ link.label }}" aria-pressed="{% if link.starred %}true{% else %}false{% endif %}" title="{% if link.starred %}Убрать из избранного{% else %}Добавить в избранное{% endif %}">{% icon "star" "h-4 w-4" %}<span class="sr-only">Избранное: {{ link.label }}</span></button>
+  <a href="{{ link.url }}" data-label="{{ link.label }}">{% if create %}<span class="ws-plus" aria-hidden="true">+</span>{% endif %}{{ link.label }}</a>
+</li>

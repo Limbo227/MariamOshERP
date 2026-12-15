@@ -3,8 +3,7 @@ from django.db.models.signals import post_migrate
 
 
 def _role_groups(sender, **kwargs):
-    # This app has no models, so Django sends it no post_migrate of its own: follow auth's,
-    # after which the group table exists.
+    # Groups are auth's table: act after auth's post_migrate, when the table exists.
     if sender.label != "auth":
         return
     from apps.ui.access import ensure_role_groups

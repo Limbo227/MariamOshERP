@@ -3,7 +3,9 @@ from apps.ui import (
     cashdesk,
     cashier,
     catalog,
+    checking,
     directories,
+    favorites,
     flow,
     lab,
     money,
@@ -39,6 +41,11 @@ from apps.ui.sections import CORE, FLOUR, RAW, page
 urlpatterns = [
     page(CORE, EVERYONE, "", views.workspace, name="workspace"),
     page(CORE, EVERYONE, "home/", views.dashboard, name="dashboard"),
+    page(CORE, EVERYONE, "favorites/toggle/", favorites.favorite_toggle, name="favorite_toggle"),
+    page(CORE, EVERYONE, "favorites/order/", favorites.favorite_order, name="favorite_order"),
+    # «Войти как»: only with DJANGO_DEBUG=true, only for a superuser (apps/ui/checking.py).
+    page(CORE, EVERYONE, "checking/as/", checking.check_as, name="check_as"),
+    page(CORE, EVERYONE, "checking/back/", checking.check_back, name="check_back"),
     page(CORE, DIRECTORIES, "company/", catalog.company, name="company"),
     page(CORE, any_of(STOCK, PURCHASE), "products/", catalog.product_list, name="product_list"),
     page(CORE, any_of(PURCHASE, DIRECTORIES), "products/new/", catalog.product_create, name="product_create"),

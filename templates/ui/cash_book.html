@@ -1,8 +1,8 @@
 {% extends "ui/shell.html" %}
 {% load ui_format %}
-{% block title %}Кассовая книга{% endblock %}
-{% block breadcrumb %}Финансы / Кассовая книга{% endblock %}
-{% block heading %}Кассовая книга{% endblock %}
+{% block title %}{% money_word request 'cash_book' %}{% endblock %}
+{% block breadcrumb %}Финансы / {% money_word request 'cash_book' %}{% endblock %}
+{% block heading %}{% money_word request 'cash_book' %}{% endblock %}
 {% block content %}
   {% include "ui/_finance_tabs.html" %}
   {% if not account %}

@@ -29,6 +29,7 @@ from apps.ui.cashforms import (
 from apps.ui.fields import parse_day
 from apps.ui.formatting import format_money
 from apps.ui.http import erp_page, error_text, show_cancelled
+from apps.ui.navigation import money_word
 from apps.ui.sections import page_allowed
 
 ZERO = Decimal("0")
@@ -129,7 +130,7 @@ def cash_journal(request, direction):
         filter_label = Party.objects.filter(pk=party).values_list("name", flat=True).first() or ""
     elif kind:
         filter_label = KIND_LABELS.get(kind, "")
-    heading = "Поступления в кассу" if direction == "in" else "Расходы из кассы"
+    heading = money_word("cash_in" if direction == "in" else "cash_out", request.user)
     return render(
         request,
         "ui/cash_journal.html",

@@ -65,13 +65,50 @@ MONEY = any_of(CASH, BANK)
 class Role:
     name: str
     rights: frozenset
+    # URL names the person finds in «Избранное» until they change it themselves
+    # (apps/ui/favorites.py). A page the person cannot open here is left out.
+    favorites: tuple = ()
 
 
 # code (the Django group's name) → role
 ROLES = {
-    "boss": Role("Руководитель", frozenset(RIGHTS)),
-    "cashier": Role("Кассир", frozenset({CASH, RECEIPT, STOCK, SALES, PRODUCTION, PARTIES})),
-    "operator": Role("Оператор", frozenset({BANK, PURCHASE, PURCHASE_PRICES, RECEIPT, STOCK, PARTIES})),
+    "boss": Role(
+        "Руководитель",
+        frozenset(RIGHTS),
+        ("finance_home", "cash_book", "sale_list", "customer_debts", "stock_list", "report_cashflow", "report_suppliers"),
+    ),
+    "cashier": Role(
+        "Кассир",
+        frozenset({CASH, RECEIPT, STOCK, SALES, PRODUCTION, PARTIES}),
+        (
+            "cash_in",
+            "cash_out",
+            "cash_book",
+            "accountable_list",
+            "deposit_create",
+            "sale_list",
+            "customer_debts",
+            "receipt_list",
+            "production_list",
+            "stock_list",
+        ),
+    ),
+    "operator": Role(
+        "Оператор",
+        frozenset({BANK, PURCHASE, PURCHASE_PRICES, RECEIPT, STOCK, PARTIES}),
+        (
+            "purchase_list",
+            "materials_monitor",
+            "shipment_list",
+            "receipt_list",
+            "bank_statements",
+            "cash_in",
+            "cash_out",
+            "payment_create",
+            "report_suppliers",
+            "stock_list",
+        ),
+    ),
 }
 
 
