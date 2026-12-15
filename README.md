@@ -48,6 +48,8 @@ People sign in to the server over RDP and open the address in Edge there; the sw
 
 The service sets `ERP_COMPANY=<code>`; the program then reads the database, its password and `DJANGO_SECRET_KEY` from `C:\MariamERP-secrets\<code>.env`. Only administrators, SYSTEM and that company's service can read that file. Nothing secret stays in the code folder. The database remembers its company: started with another company's code, neither the site nor `migrate` runs. All scripts below run in Windows PowerShell 5.1 as administrator. They never print passwords.
 
+Every script and `manage.py` command, step by step and in Russian: [docs/commands.md](docs/commands.md).
+
 **Moving the running server to several companies (once).** Today the server runs Мариам-Ош from `C:\MariamERP\.env`. After the merge into `main`:
 
 1. `scripts\deploy.ps1`: the script already on the server installs the new code. Мариам-Ош keeps running from `.env`, as before.
