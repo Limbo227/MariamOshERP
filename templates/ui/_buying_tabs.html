@@ -1,14 +1,14 @@
 {% load ui_format %}{% section_of request as section %}
 {% if section == "goods" %}
 <nav class="mb-4 flex gap-1 overflow-x-auto border-b border-line" aria-label="Закупка товаров">
-  <a class="{% tab_class request 'materials_monitor' 'purchase_list' 'purchase_create' 'purchase_detail' 'purchase_edit' %}" href="{% url 'materials_monitor' %}">Заказы</a>
-  <a class="{% tab_class request 'receipt_list' 'receipt_create' 'receipt_detail' %}" href="{% url 'receipt_list' %}">Приёмки</a>
+  {% if can.materials_monitor %}<a class="{% tab_class request 'materials_monitor' 'purchase_list' 'purchase_create' 'purchase_detail' 'purchase_edit' %}" href="{% url 'materials_monitor' %}">Заказы</a>{% endif %}
+  {% if can.receipt_list %}<a class="{% tab_class request 'receipt_list' 'receipt_create' 'receipt_detail' %}" href="{% url 'receipt_list' %}">Приёмки</a>{% endif %}
 </nav>
 {% else %}
-<nav class="mb-4 flex gap-1 overflow-x-auto border-b border-line" aria-label="Пшеница">
-  <a class="{% tab_class request 'wheat_summary' %}" href="{% url 'wheat_summary' %}">Свод</a>
-  <a class="{% tab_class request 'contract_list' 'contract_detail' 'contract_create' 'contract_edit' %}" href="{% url 'contract_list' %}">Договоры</a>
-  <a class="{% tab_class request 'specification_list' 'specification_start' 'specification_create' 'purchase_detail' 'purchase_edit' %}" href="{% url 'specification_list' %}">Спецификации</a>
-  <a class="{% tab_class request 'shipment_list' 'shipment_create' 'shipment_detail' 'shipment_edit' %}" href="{% url 'shipment_list' %}">Поставки</a>
+<nav class="mb-4 flex gap-1 overflow-x-auto border-b border-line" aria-label="Закупка сырья">
+  {% if can.wheat_summary %}<a class="{% tab_class request 'wheat_summary' %}" href="{% url 'wheat_summary' %}">Свод</a>{% endif %}
+  {% if can.contract_list %}<a class="{% tab_class request 'contract_list' 'contract_detail' 'contract_create' 'contract_edit' %}" href="{% url 'contract_list' %}">Договоры</a>{% endif %}
+  {% if can.specification_list %}<a class="{% tab_class request 'specification_list' 'specification_start' 'specification_create' 'purchase_detail' 'purchase_edit' %}" href="{% url 'specification_list' %}">Спецификации</a>{% endif %}
+  {% if can.shipment_list %}<a class="{% tab_class request 'shipment_list' 'shipment_create' 'shipment_detail' 'shipment_edit' %}" href="{% url 'shipment_list' %}">Поставки</a>{% endif %}
 </nav>
 {% endif %}

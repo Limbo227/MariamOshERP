@@ -41,7 +41,7 @@ def disable_blocker(obj):
     elif isinstance(obj, Party):
         position = party_position(obj)
         parts = []
-        for lane in ("payable", "receivable", "accountable"):
+        for lane in ("payable", "receivable", "accountable", "group", "loan"):
             for currency, bucket in position[lane].items():
                 if bucket["we_owe"]:
                     parts.append(f"мы должны {format_money(bucket['we_owe'])} {currency}")

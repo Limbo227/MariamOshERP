@@ -23,7 +23,7 @@
     {% if state == "posted" %}<span class="badge badge-ok">Проведён</span>
     {% elif state == "draft" %}<span class="badge">Черновик</span>
     {% elif state == "cancelled" %}<span class="badge badge-bad">Отменён</span>{% endif %}
-    {% if doc_menu %}{% include "ui/_row_menu.html" with items=doc_menu open="" edit="" print="" delete="" toggle="" %}{% endif %}
+    {% with menu=doc_menu|allowed:request %}{% if menu %}{% include "ui/_row_menu.html" with items=menu open="" edit="" print="" delete="" toggle="" %}{% endif %}{% endwith %}
   </span>
 </div>
 {% if note %}<p class="mb-4 max-w-4xl rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 print:hidden">{{ note }}</p>{% endif %}

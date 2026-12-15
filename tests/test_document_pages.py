@@ -348,6 +348,7 @@ def test_used_product_customer_and_cash_are_not_deleted(office):
     assert ProductCategory.objects.filter(pk=used_type.pk).exists()
 
 
+@pytest.mark.section("flour")
 def test_flour_already_sold_keeps_its_output_from_being_deleted(office):
     from apps.production.services import record_daily_output
 

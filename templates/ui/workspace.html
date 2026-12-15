@@ -1,25 +1,120 @@
 {% extends "base.html" %}
 {% load static ui_format %}
 {% comment %}
-  The working window, like 1C «Такси»: sidebar, a bar of tabs, one frame of the site per tab.
-  A hidden tab keeps its page as it was: typed values, filters, scroll. static/js/workspace.js runs it.
-  Messages are not shown here: they belong to the page in the tab.
+  The working window, like 1C «Такси»:
+  - top bar: the blocks (apps/ui/navigation.py); a click opens the block's panel of lists and «Создать»;
+  - left: «Избранное» (apps/ui/favorites.py) and, below it, the open windows;
+  - the rest: one frame of the site per open window. A hidden window keeps its page as it was.
+  static/js/workspace.js runs it. Messages are not shown here: they belong to the page in the window.
 {% endcomment %}
 {% block body %}
-  <div id="ws" class="ws" data-user="{{ user.pk }}" data-home="{% url 'dashboard' %}" data-login="{% url 'login' %}?next={% url 'workspace' %}" data-limit="{{ tab_limit }}">
-    <input id="nav-toggle" type="checkbox" class="peer sr-only">
-    <aside class="ws-aside peer-checked:flex">
-      {% include "ui/_sidebar.html" with workspace=True %}
-    </aside>
-    <div class="ws-main">
-      <div class="ws-bar">
-        <label for="nav-toggle" class="ws-menu-button md:hidden">{% icon "menu" "h-4 w-4" %}<span class="sr-only">Меню</span></label>
-        <button type="button" class="ws-arrow" data-ws-scroll="-1" aria-label="Вкладки левее" hidden>‹</button>
-        <div id="ws-strip" class="ws-strip" role="tablist" aria-label="Открытые вкладки"></div>
-        <button type="button" class="ws-arrow" data-ws-scroll="1" aria-label="Вкладки правее" hidden>›</button>
-        <span id="ws-count" class="ws-count" title="Открыто вкладок из {{ tab_limit }}"></span>
+  <div id="ws" class="ws" data-user="{{ user.pk }}" data-home="{% url 'dashboard' %}" data-login="{% url 'login' %}?next={% url 'workspace' %}" data-limit="{{ tab_limit }}" data-title-suffix=" — {{ erp_company.title }}" data-fav-toggle="{% url 'favorite_toggle' %}" data-fav-order="{% url 'favorite_order' %}" data-csrf="{{ csrf_token }}">
+    <header class="ws-top" style="--company: {{ erp_company.color }}">
+      <button type="button" class="ws-menu-button md:hidden" data-ws-aside-toggle aria-controls="ws-aside" aria-expanded="false">{% icon "menu" "h-4 w-4" %}<span class="sr-only">Избранное и открытые окна</span></button>
+      <a href="{% url 'workspace' %}" class="ws-brand" data-ws-home title="Начальная страница">
+        <span class="company-badge h-8 min-w-8 text-xs">{{ erp_company.badge }}</span>
+        <span class="ws-brand-name">{{ erp_company.name }}</span>
+      </a>
+      <nav class="ws-blocks" aria-label="Разделы" data-ws-nav>
+        {% for block in blocks %}
+          <a href="{{ block.url }}" class="ws-block" data-block="{{ block.key }}" data-label="{{ block.label }}"{% if block.direct %} data-direct{% else %} aria-haspopup="true" aria-expanded="false" aria-controls="ws-panel-{{ block.key }}"{% endif %}>{% icon block.icon "hidden h-[18px] w-[18px] min-[1400px]:block" %}<span>{{ block.label }}</span></a>
+        {% endfor %}
+      </nav>
+      <div class="ws-tools">
+        {% if checking %}
+          {# Only with DJANGO_DEBUG=true and only for a superuser (apps/ui/checking.py). #}
+          <div class="ws-pop" data-pop>
+            <button type="button" class="ws-tool-button{% if checking.checking %} is-checking{% endif %}" data-pop-button aria-haspopup="true" aria-expanded="false" title="Посмотреть программу глазами другой должности">{% icon "eye" "h-4 w-4" %}<span class="hidden 2xl:inline">Войти как</span><span class="sr-only 2xl:hidden">Войти как</span></button>
+            <div class="ws-pop-menu" data-pop-menu hidden>
+              <p class="ws-pop-note">Проверка на этом компьютере: программа откроется так, как её видит выбранная должность. Пароль не нужен. На сервере этой кнопки нет.</p>
+              <p class="ws-pop-title">Должность</p>
+              {% for role in checking.roles %}
+                <form method="post" action="{% url 'check_as' %}" data-ws-leave>{% csrf_token %}<input type="hidden" name="role" value="{{ role.code }}"><button{% if role.current %} aria-current="true"{% endif %}>{{ role.name }}{% if role.current %}<span class="text-xs font-normal text-slate-500">сейчас</span>{% endif %}</button></form>
+              {% endfor %}
+              {% if checking.people %}
+                <p class="ws-pop-title">Сотрудник</p>
+                {% for person in checking.people %}
+                  <form method="post" action="{% url 'check_as' %}" data-ws-leave>{% csrf_token %}<input type="hidden" name="person" value="{{ person.pk }}"><button{% if person.current %} aria-current="true"{% endif %}>{{ person.label }}{% if person.current %}<span class="text-xs font-normal text-slate-500">сейчас</span>{% endif %}</button></form>
+                {% endfor %}
+              {% endif %}
+              {% if checking.checking %}
+                <hr>
+                <form method="post" action="{% url 'check_back' %}" data-ws-leave>{% csrf_token %}<button>Вернуться: {{ checking.origin }}</button></form>
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
+        {% if company_switcher %}
+          {# Each company is its own program on its own port; the link opens it in this window. #}
+          <div class="ws-company" style="--company: {{ erp_company.color }}">
+            <button type="button" id="ws-company-button" class="ws-company-button" aria-haspopup="true" aria-expanded="false" aria-controls="ws-company-menu" title="Перейти в другое предприятие">
+              <span class="company-badge h-6 min-w-6 text-[11px]">{{ erp_company.badge }}</span><span class="sr-only">{{ erp_company.name }}: другое предприятие</span><span aria-hidden="true" class="text-slate-400">▾</span>
+            </button>
+            <div id="ws-company-menu" class="ws-company-menu" hidden>
+              {% for company in company_switcher %}
+                <a href="{{ company.url }}" data-company-link="{{ company.code }}" data-label="{{ company.name }}" style="--company: {{ company.color }}"{% if company.current %} aria-current="true"{% endif %}>
+                  <span class="company-badge h-7 min-w-7 text-[11px]">{{ company.prefix }}</span>
+                  <span class="min-w-0 flex-1"><span class="block truncate">{{ company.name }}</span>{% if company.subtitle %}<span class="block truncate text-xs font-normal text-slate-500">{{ company.subtitle }}</span>{% endif %}</span>
+                  {% if company.current %}<span class="text-xs font-normal text-slate-500">открыто</span>{% endif %}
+                </a>
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
+        <span class="ws-user" title="{{ user.get_username }}">{{ user.get_full_name|default:user.get_username }}</span>
+        <form method="post" action="{% url 'logout' %}" data-ws-logout>
+          {% csrf_token %}
+          <button class="ws-tool-button" title="Выйти из программы">{% icon "logout" "h-4 w-4" %}<span class="sr-only">Выйти</span></button>
+        </form>
       </div>
-      <div id="ws-frames" class="ws-frames"></div>
+    </header>
+    {% if checking.checking %}
+      <div class="ws-checking-bar" role="status">
+        {% icon "eye" "h-4 w-4" %}<span>Проверка: программа глазами <b>{{ checking.checking }}</b>.</span>
+        <form method="post" action="{% url 'check_back' %}" data-ws-leave>{% csrf_token %}<button class="underline">Вернуться: {{ checking.origin }}</button></form>
+      </div>
+    {% endif %}
+    <div class="ws-body">
+      <aside id="ws-aside" class="ws-aside">
+        <section class="ws-fav" aria-labelledby="ws-fav-title">
+          <h2 id="ws-fav-title" class="ws-side-title"><span>Избранное</span><span class="text-amber-500" title="Звёздочка у названия страницы или в разделе сверху добавляет страницу сюда. Порядок меняется перетаскиванием.">{% icon "star" "h-[18px] w-[18px]" %}</span></h2>
+          <ul id="ws-fav-list" class="ws-fav-list"></ul>
+          <p id="ws-fav-empty" class="ws-fav-empty" hidden>Здесь будут страницы, нужные каждый день. Нажмите звёздочку рядом с названием страницы или в разделе сверху.</p>
+        </section>
+        <section class="ws-open" aria-labelledby="ws-open-title">
+          <h2 id="ws-open-title" class="ws-side-title"><span>Открытые окна</span><span id="ws-count" class="ws-count" title="Открыто окон из {{ tab_limit }}"></span></h2>
+          <div id="ws-strip" class="ws-tabs" role="tablist" aria-orientation="vertical" aria-labelledby="ws-open-title"></div>
+        </section>
+      </aside>
+      <div class="ws-main">
+        <div id="ws-panel" class="ws-panel-layer" hidden>
+          {% for block in blocks %}
+            {% if not block.direct %}
+              <section id="ws-panel-{{ block.key }}" class="ws-panel" data-panel="{{ block.key }}" aria-label="{{ block.label }}" hidden>
+                <div class="ws-panel-head">
+                  <h2>{% icon block.icon %}{{ block.label }}</h2>
+                  <button type="button" class="ws-panel-close" data-panel-close aria-label="Закрыть" title="Закрыть (Esc)">{% icon "x" "h-4 w-4" %}</button>
+                </div>
+                <div class="ws-panel-groups">
+                  {% for group in block.groups %}
+                    <div class="ws-panel-group">
+                      {% if group.label %}<h3>{{ group.label }}</h3>{% endif %}
+                      {% if group.items %}
+                        <ul>{% for link in group.items %}{% include "ui/_panel_link.html" %}{% endfor %}</ul>
+                      {% endif %}
+                      {% if group.create %}
+                        <h4>Создать</h4>
+                        <ul>{% for link in group.create %}{% include "ui/_panel_link.html" with create=True %}{% endfor %}</ul>
+                      {% endif %}
+                    </div>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endif %}
+          {% endfor %}
+        </div>
+        <div id="ws-frames" class="ws-frames"></div>
+      </div>
     </div>
   </div>
   <div id="ws-menu" class="ws-menu" role="menu" hidden></div>
@@ -34,5 +129,6 @@
       </div>
     </form>
   </dialog>
+  {{ favorites|json_script:"ws-favorites" }}
   <script src="{% static 'js/workspace.js' %}"></script>
 {% endblock %}

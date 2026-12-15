@@ -1,5 +1,5 @@
 {% extends "ui/shell.html" %}
-{% block title %}Товар — Мариам-Ош ERP{% endblock %}
+{% block title %}Товар{% endblock %}
 {% block breadcrumb %}Справочники / Номенклатура{% endblock %}
 {% block heading %}{% if product %}{{ product.name }}{% else %}Новый товар{% endif %}{% endblock %}
 {% block content %}
@@ -9,12 +9,12 @@
     {% include "ui/_form_fields.html" %}
     <p id="pack-preview" class="hidden rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700"></p>
     {% if not categories_exist %}
-      <p class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">Типов пока нет. <a class="underline" href="{% url 'category_create' %}?next={{ request.get_full_path|urlencode }}">Создать тип</a></p>
+      <p class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">Типов пока нет.{% if can.category_create %} <a class="underline" href="{% url 'category_create' %}?next={{ request.get_full_path|urlencode }}">Создать тип</a>{% else %} Типы добавляет руководитель в справочниках.{% endif %}</p>
     {% endif %}
     <div class="flex flex-wrap gap-2">
       <button class="btn-primary">Сохранить</button>
       <a class="btn-ghost" href="{% if back %}{{ back }}{% elif product %}{% url 'product_detail' product.pk %}{% else %}{% url 'product_list' %}{% endif %}">Отмена</a>
-      <a class="self-center text-sm text-accent-ink underline" href="{% url 'category_create' %}?next={{ request.get_full_path|urlencode }}">+ новый тип</a>
+      {% if can.category_create %}<a class="self-center text-sm text-accent-ink underline" href="{% url 'category_create' %}?next={{ request.get_full_path|urlencode }}">+ новый тип</a>{% endif %}
     </div>
   </form>
   <script>

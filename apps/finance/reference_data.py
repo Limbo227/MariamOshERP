@@ -1,7 +1,10 @@
-"""The standard money directories: kinds of operations and expense articles.
+"""The standard money directories: kinds of operations, groups of articles and the articles.
 
 A kind of operation says how money moves and which debts change.
-An expense article only says what the money was spent on; it never changes a posting.
+An article only says what the money was spent on, or where other money came from;
+it never changes a posting. Its group decides the part of the money report it falls in.
+
+The codes are the same in every company. A new one is added here, and a migration seeds it.
 """
 
 # code, name, effect, from, to
@@ -13,27 +16,81 @@ CASH_OPERATIONS = (
     ("deposit-to-bank", "Взнос наличных в банк", "TRANSFER", "CASH", "BANK"),
     ("withdraw-from-bank", "Снятие наличных из банка", "TRANSFER", "BANK", "CASH"),
     ("transfer-bank", "Перевод между банковскими счетами", "TRANSFER", "BANK", "BANK"),
+    ("transfer-cash", "Перемещение между кассами", "TRANSFER", "CASH", "CASH"),
     ("convert", "Обмен валюты", "CONVERT", "", ""),
     ("accountable-advance", "Выдача под отчёт", "ACCOUNTABLE", "", ""),
     ("accountable-return", "Возврат подотчёта", "ACCOUNTABLE_RETURN", "", ""),
+    ("group-out", "Передача предприятию группы", "GROUP_OUT", "", ""),
+    ("group-in", "Поступление от предприятия группы", "GROUP_IN", "", ""),
+    ("loan-give", "Выдача займа", "LOAN_OUT", "", ""),
+    ("loan-return", "Возврат займа", "LOAN_IN", "", ""),
+    ("loan-withhold", "Удержание займа из зарплаты", "LOAN_WITHHOLD", "", ""),
+    ("income", "Прочее поступление", "INCOME", "", ""),
 )
 
-# code, name, what goes there
+# code, name, section of the money report
+EXPENSE_GROUPS = (
+    ("staff", "Персонал", "OPERATING"),
+    ("production", "Производство", "OPERATING"),
+    ("logistics", "Перевозка и вагоны", "OPERATING"),
+    ("vehicles", "Транспорт и техника", "OPERATING"),
+    ("admin", "Администрация", "OPERATING"),
+    ("household", "Хозяйство и территория", "OPERATING"),
+    ("taxes", "Налоги, банк, штрафы", "OPERATING"),
+    ("hospitality", "Представительские и помощь", "OPERATING"),
+    ("other", "Прочие расходы", "OPERATING"),
+    ("investment", "Вложения", "INVESTMENT"),
+    ("owner", "Собственник", "OWNER"),
+    ("income", "Прочие поступления", "INCOME"),
+)
+
+# code, name, what goes there, group
 EXPENSE_CATEGORIES = (
-    ("SALARY", "Зарплата", "Зарплата и авансы сотрудникам"),
-    ("TAX", "Налоги и взносы", "Налоги, НДС, страховые взносы, сборы"),
-    ("BANK", "Банковская комиссия", "Комиссии банка за переводы, ведение счёта, SMS"),
-    ("UTILITIES", "Коммунальные услуги и связь", "Электричество, вода, канализация, телефон, интернет"),
-    ("FUEL", "ГСМ", "Бензин, дизель, масла"),
-    ("HOUSEHOLD", "Хозяйственные расходы", "Ремонт, запчасти, мелкие покупки для предприятия"),
-    ("RAIL", "Железная дорога", "Тариф и услуги железной дороги по поставке"),
-    ("TRANSPORT", "Перевозка", "Автоперевозка, экспедитор, разгрузка"),
-    ("OTHER", "Прочие расходы", "Всё, что не подходит под другие статьи"),
+    ("SALARY", "Зарплата", "Зарплата и аванс по ведомости", "staff"),
+    ("PIECEWORK", "Сдельная оплата", "Выбойщики, мельники, грузчики, охрана: оплата за смену или за тонну", "staff"),
+    ("BONUS", "Премии", "Премии и поощрения работникам", "staff"),
+    ("VACATION", "Отпускные", "Отпускные выплаты", "staff"),
+    ("STAFF_AID", "Помощь работникам", "Материальная помощь, лечение, похороны у работников", "staff"),
+    ("TRAVEL", "Командировочные", "Суточные, билеты, проживание в командировке", "staff"),
+    ("STAFF_FOOD", "Питание работников", "Кухня: продукты, хлеб, газ", "staff"),
+    ("SPARE_PARTS", "Запчасти и ремонт оборудования", "Мельница, элеватор, склад: запчасти, ремонт, сварка, электрика", "production"),
+    ("GRAIN_CARE", "Обработка зерна и лаборатория", "Фосфин, газация, реактивы и приборы лаборатории", "production"),
+    ("SAFETY", "Пожарная безопасность и охрана труда", "МЧС, огнетушители, спецодежда", "production"),
+    ("TRANSPORT", "Перевозка и погрузка", "Перевозка муки, отрубей, мешков; погрузка и выгрузка", "logistics"),
+    ("RAIL", "Железная дорога", "Тариф, оформление вагонов, пломбы, услуги станции", "logistics"),
+    ("RAIL_REPAIR", "Ремонт ж/д тупика", "Ремонт и содержание своего железнодорожного тупика", "logistics"),
+    ("FUEL", "ГСМ", "Бензин, дизель, масла", "vehicles"),
+    ("VEHICLE_REPAIR", "Ремонт и содержание техники", "Погрузчики, грузовики, легковые: ремонт, шины, мойка, техосмотр", "vehicles"),
+    ("OFFICE", "Офис и касса", "Канцтовары, техника, камеры, программы, бумага для кассы", "admin"),
+    ("UTILITIES", "Коммунальные услуги и связь", "Электричество, вода, канализация, телефон, интернет", "admin"),
+    ("RENT", "Аренда", "Аренда складов и помещений", "admin"),
+    ("LEGAL", "Юридические и госуслуги", "Юрист, нотариус, суд, патенты, справки, сертификаты", "admin"),
+    ("HOUSEHOLD", "Хозяйственные расходы", "Уборка, вывоз мусора, мелкий ремонт зданий, хозтовары", "household"),
+    ("TAX", "Налоги и взносы", "Налоги, НДС, страховые взносы, сборы", "taxes"),
+    ("BANK", "Банковская комиссия", "Комиссии банка за переводы, ведение счёта, SMS", "taxes"),
+    ("FINES", "Штрафы", "Штрафы и пени", "taxes"),
+    ("HOSPITALITY", "Праздники и гости", "Ифтар, праздники, подарки, приём гостей и проверок", "hospitality"),
+    ("CHARITY", "Благотворительность", "Помощь мэрии, мечети, школе, соседям", "hospitality"),
+    ("OTHER", "Прочие расходы", "Всё, что не подходит под другие статьи", "other"),
+    ("CONSTRUCTION", "Строительство", "Стройка и реконструкция своих зданий", "investment"),
+    ("EQUIPMENT", "Оборудование и техника", "Покупка оборудования, машин, техники", "investment"),
+    ("SHARES", "Доли и акции", "Покупка долей других предприятий", "investment"),
+    ("OWNER_HOME", "Дом Бишкек", "Расходы дома собственника", "owner"),
+    ("OWNER_CASH", "Передано собственнику", "Деньги на руки собственнику или его семье", "owner"),
+    ("OWNER_PERSONAL", "Личные расходы собственника", "Личные покупки, машины, семейные мероприятия", "owner"),
+    ("RENT_INCOME", "Аренда полученная", "Ижара: аренда наших помещений, места под антенну", "income"),
+    ("OWNER_IN", "Личные средства собственника", "Собственник внёс свои деньги", "income"),
+    ("OTHER_INCOME", "Прочие поступления", "Всё, что не подходит под другие статьи", "income"),
 )
 
 
 def seed_cash_operations(model):
+    """Every standard operation the table can hold. An older migration's table knows fewer kinds:
+    the rest are seeded by the migration that adds them."""
+    known = {value for value, _label in model._meta.get_field("effect").choices}
     for code, name, effect, source, destination in CASH_OPERATIONS:
+        if effect not in known:
+            continue
         model.objects.update_or_create(
             code=code,
             defaults={
@@ -46,12 +103,22 @@ def seed_cash_operations(model):
         )
 
 
-def seed_expense_categories(model):
-    for code, name, description in EXPENSE_CATEGORIES:
-        model.objects.update_or_create(
-            code=code,
-            defaults={"name": name, "description": description, "active": True},
-        )
+def seed_expense_groups(model):
+    for position, (code, name, section) in enumerate(EXPENSE_GROUPS, start=1):
+        model.objects.update_or_create(code=code, defaults={"name": name, "section": section, "position": position})
+
+
+def seed_expense_categories(model, group_model=None):
+    """The standard articles. With ``group_model`` the groups are seeded too and every article gets its group."""
+    groups = {}
+    if group_model is not None:
+        seed_expense_groups(group_model)
+        groups = {group.code: group for group in group_model.objects.all()}
+    for code, name, description, group in EXPENSE_CATEGORIES:
+        defaults = {"name": name, "description": description, "active": True}
+        if groups:
+            defaults["group"] = groups[group]
+        model.objects.update_or_create(code=code, defaults=defaults)
 
 
 def seed_shipment_operation(model):

@@ -76,11 +76,38 @@ class Organization(models.Model):
         return self.legal_name
 
 
+class CompanyStamp(models.Model):
+    """Which company of config/companies.json this database belongs to. One row, written once:
+    by the first migrate of an empty database, or by manage.py bind_company for an older one.
+    apps/core/company_guard.py refuses to start or migrate when ERP_COMPANY says otherwise."""
+
+    code = models.CharField("Код предприятия", max_length=16)
+    bound_at = models.DateTimeField("Привязана", auto_now_add=True)
+    singleton = models.BooleanField(default=True, editable=False, unique=True)
+
+    class Meta:
+        db_table = "company_stamp"
+        verbose_name = "Предприятие базы"
+        verbose_name_plural = "Предприятие базы"
+
+    def __str__(self):
+        return self.code
+
+
+def normalize_inn(value):
+    """ИНН without spaces, letters upper case. Any country: Kyrgyzstan, Russia, Kazakhstan…"""
+    return "".join(str(value or "").split()).upper()
+
+
 class Party(models.Model):
     name = models.CharField("Название", max_length=160)
+    # Optional and not unique: the same taxpayer may appear twice; the form only warns.
+    inn = models.CharField("ИНН", max_length=20, blank=True, db_index=True)
     is_supplier = models.BooleanField("Поставщик", default=False)
     is_customer = models.BooleanField("Покупатель", default=False)
     is_employee = models.BooleanField("Сотрудник", default=False)
+    # One of our own companies (МПЗ, Комбикорм, a hotel…): cash handed over to it is not an expense.
+    is_group = models.BooleanField("Предприятие группы", default=False)
     active = models.BooleanField("Активен", default=True)
     note = models.TextField("Заметка", blank=True)
 
@@ -89,7 +116,7 @@ class Party(models.Model):
         ordering = ["name"]
         constraints = [
             models.CheckConstraint(
-                condition=Q(is_supplier=True) | Q(is_customer=True) | Q(is_employee=True),
+                condition=Q(is_supplier=True) | Q(is_customer=True) | Q(is_employee=True) | Q(is_group=True),
                 name="party_has_role",
             ),
         ]
@@ -97,8 +124,9 @@ class Party(models.Model):
         verbose_name_plural = "Контрагенты"
 
     def clean(self):
-        if not self.is_supplier and not self.is_customer and not self.is_employee:
-            raise ValidationError("Отметьте поставщика, покупателя или сотрудника.")
+        self.inn = normalize_inn(self.inn)
+        if not (self.is_supplier or self.is_customer or self.is_employee or self.is_group):
+            raise ValidationError("Отметьте поставщика, покупателя, сотрудника или предприятие группы.")
 
     def save(self, *args, **kwargs):
         self.full_clean()

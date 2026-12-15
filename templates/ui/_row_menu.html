@@ -1,8 +1,13 @@
+{% load ui_format %}
 {% comment %}
   The one action menu for every list, journal and document: a single «⋮» button.
   Pass any of: open, edit, print (urls); toggle (url) with toggle_label; delete (url) with confirm;
   or items — a list of {label, url, post, action, confirm, danger} built in the view.
+  An action whose page the person may not open is left out (apps/ui/sections.page_allowed);
+  with nothing left there is no menu.
 {% endcomment %}
+{% with open=open|if_allowed:request edit=edit|if_allowed:request print=print|if_allowed:request toggle=toggle|if_allowed:request delete=delete|if_allowed:request items=items|allowed:request %}
+{% if open or edit or print or items or toggle or delete %}
 <details class="row-menu relative inline-block text-left" data-menu>
   <summary class="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md text-xl leading-none text-slate-500 hover:bg-slate-100 hover:text-ink" aria-label="Действия" title="Действия">⋮</summary>
   <div class="row-menu-list z-40 min-w-48 overflow-hidden rounded-lg border border-line bg-white py-1 text-sm shadow-lg" role="menu">
@@ -34,3 +39,5 @@
     {% endif %}
   </div>
 </details>
+{% endif %}
+{% endwith %}

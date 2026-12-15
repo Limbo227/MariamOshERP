@@ -22,6 +22,7 @@ from django.test import Client
 def test_cookies_are_secure_only_over_https_outside_debug(monkeypatch, debug, https, secure):
     # Keep this computer's .env out of the result.
     monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: False)
+    monkeypatch.delenv("ERP_COMPANY", raising=False)
     monkeypatch.setenv("DJANGO_SECRET_KEY", "test-only")
     monkeypatch.setenv("DJANGO_DEBUG", debug)
     if https is None:

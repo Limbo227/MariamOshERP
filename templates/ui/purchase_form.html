@@ -1,5 +1,5 @@
 {% extends "ui/shell.html" %}
-{% block title %}{% if editing %}Изменить{% elif contract %}Новая спецификация{% else %}Новый заказ{% endif %} — Мариам-Ош ERP{% endblock %}
+{% block title %}{% if editing %}Изменить{% elif contract %}Новая спецификация{% else %}Новый заказ{% endif %}{% endblock %}
 {% block breadcrumb %}{% if contract %}Пшеница / Договор {{ contract.number }}{% else %}Закупка товаров{% endif %}{% endblock %}
 {% block heading %}{% if editing %}{% if editing.specification_number %}Спецификация №{{ editing.specification_number }} к договору {{ contract.number }}{% else %}Заказ {{ editing.document.number }}{% endif %}{% elif contract %}Новая спецификация к договору {{ contract.number }}{% else %}Новый заказ товара{% endif %}{% endblock %}
 {% block content %}

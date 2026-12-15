@@ -30,9 +30,9 @@ class OrganizationAdmin(admin.ModelAdmin):
 
 @admin.register(Party)
 class PartyAdmin(admin.ModelAdmin):
-    list_display = ("name", "is_supplier", "is_customer", "active")
+    list_display = ("name", "inn", "is_supplier", "is_customer", "active")
     list_filter = ("is_supplier", "is_customer", "active")
-    search_fields = ("name",)
+    search_fields = ("name", "inn")
 
 
 @admin.register(Document)

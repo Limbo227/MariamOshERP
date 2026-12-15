@@ -229,6 +229,7 @@ def cashier(client, shop):
     return client
 
 
+@pytest.mark.section("flour")
 def test_production_screen_posts_typed_rows(cashier, shop):
     from django.urls import reverse
 
@@ -271,6 +272,7 @@ def test_production_screen_posts_typed_rows(cashier, shop):
     assert stock_qty(shop.sack, shop.sack_bin)[0] == Decimal("100")
 
 
+@pytest.mark.section("flour")
 def test_production_screen_keeps_rows_when_a_product_is_unknown(cashier, shop):
     from django.urls import reverse
 
@@ -380,6 +382,7 @@ def test_sale_opens_from_journal_in_its_form_changes_and_deletes(cashier, shop):
     assert party_amount(shop.customer, "receivable", "they_owe", "KGS") == Decimal("0")
 
 
+@pytest.mark.section("flour")
 def test_new_sidebar_lists_production_and_sales(cashier):
     from django.urls import reverse
 
@@ -458,6 +461,7 @@ def test_sale_screen_puts_qr_money_on_the_bank_account(cashier, shop):
     assert money_balance(shop.cash) == Decimal("0")
 
 
+@pytest.mark.section("flour")
 def test_director_sees_today_output_sales_money_and_debts(cashier, shop):
     from django.urls import reverse
     from django.utils import timezone

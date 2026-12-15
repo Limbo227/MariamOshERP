@@ -1,5 +1,5 @@
 {% extends "ui/shell.html" %}
-{% block title %}{% if editing %}Изменить поставку{% else %}Новая поставка{% endif %} — Мариам-Ош ERP{% endblock %}
+{% block title %}{% if editing %}Изменить поставку{% else %}Новая поставка{% endif %}{% endblock %}
 {% block breadcrumb %}{% if editing %}Поставки / Изменить{% else %}Поставки / Новая{% endif %}{% endblock %}
 {% block heading %}{% if editing %}Изменить поставку {{ editing.pk }}{% else %}Новая поставка{% endif %}{% endblock %}
 {% block content %}

@@ -2,7 +2,7 @@
  *
  * A plain click keeps the link in this tab. Ctrl+click, the middle button and «Открыть в новой
  * вкладке» from the right-click menu open a new tab of the workplace. Links on the pinned «Главная»
- * always open a new tab, so the home page stays. Unsaved forms and the tab keys are passed up.
+ * always open a new tab, so the home page stays. Unsaved forms, the tab keys and ← → are passed up.
  * On a page opened on its own this file does nothing.
  */
 (function () {
@@ -110,6 +110,14 @@
   });
   window.addEventListener("scroll", hideMenu, true);
   window.addEventListener("blur", hideMenu);
+
+  // ← and → in the page's title: where this window has been (static/js/workspace.js shows and enables them).
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest ? event.target.closest("[data-page-go]") : null;
+    if (!button || button.disabled) return;
+    event.preventDefault();
+    host.go(window, Number(button.getAttribute("data-page-go")));
+  });
 
   // Tab keys work while the cursor is in the page.
   document.addEventListener(

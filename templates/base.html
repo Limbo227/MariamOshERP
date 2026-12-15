@@ -4,7 +4,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Мариам-Ош ERP{% endblock %}</title>
+  {# Which company answers on this port. scripts\deploy.ps1 checks it after an update. #}
+  <meta name="erp-company" content="{{ erp_company.code }}">
+  <title>{% block title %}Рабочее место{% endblock %} — {{ erp_company.title }}</title>
   {# Inside a workplace tab the page hides its own menu before it is drawn, even if the server did not know. #}
   <script>if (window.top !== window) document.documentElement.classList.add("embedded");</script>
   {% block head %}{% endblock %}

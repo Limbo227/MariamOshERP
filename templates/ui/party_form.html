@@ -1,11 +1,15 @@
 {% extends "ui/shell.html" %}
-{% block title %}Контрагент — Мариам-Ош ERP{% endblock %}
+{% block title %}Контрагент{% endblock %}
 {% block breadcrumb %}Справочники / Контрагенты{% endblock %}
 {% block heading %}{% if party %}{{ party.name }}{% else %}Новый контрагент{% endif %}{% endblock %}
 {% block content %}
   <form method="post" class="max-w-xl space-y-4 rounded-xl border border-slate-200 bg-white p-5">
     {% csrf_token %}
     {% include "ui/_form_fields.html" %}
+    {% if form.inn_note %}
+      <p class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm" role="alert">{{ form.inn_note }}</p>
+      <input type="hidden" name="confirm_inn" value="{{ form.cleaned_data.inn }}">
+    {% endif %}
     <p class="text-xs text-slate-500">Один контрагент может быть поставщиком, покупателем или и тем и другим. Отдельные таблицы поставщиков и покупателей не ведутся.</p>
     <button class="btn-primary">Сохранить</button>
   </form>

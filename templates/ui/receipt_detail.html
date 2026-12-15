@@ -1,6 +1,6 @@
 {% extends "ui/shell.html" %}
 {% load ui_format %}
-{% block title %}Приёмка {{ receipt.document.number }} — Мариам-Ош ERP{% endblock %}
+{% block title %}Приёмка {{ receipt.document.number }}{% endblock %}
 {% block breadcrumb %}Закупка товаров / Приёмка {{ receipt.document.number }}{% endblock %}
 {% block heading %}Приёмка {{ receipt.document.number }} от {{ receipt.document.effective_date|date:"d/m/Y" }}{% endblock %}
 {% block content %}
@@ -44,25 +44,27 @@
 
     <div class="space-y-4">
       <div class="card overflow-x-auto">
-        <div class="card-head"><h2 class="text-base font-semibold">Что принято</h2><span class="text-sm text-slate-500 tabular-nums {% if reversal %}line-through{% endif %}">{{ payable|money }} {{ currency }}</span></div>
+        <div class="card-head"><h2 class="text-base font-semibold">Что принято</h2>{% if right.purchase_prices %}<span class="text-sm text-slate-500 tabular-nums {% if reversal %}line-through{% endif %}">{{ payable|money }} {{ currency }}</span>{% endif %}</div>
         <table class="data-table">
-          <thead><tr><th>Товар</th><th class="text-right">Количество</th><th class="text-right">Сумма</th><th>Заказ</th></tr></thead>
+          <thead><tr><th>Товар</th><th class="text-right">Количество</th>{% if right.purchase_prices %}<th class="text-right">Сумма</th>{% endif %}<th>Заказ</th></tr></thead>
           <tbody>
             {% for row in lines %}
               <tr>
                 <td>{{ row.line.product.name }}</td>
                 <td class="text-right tabular-nums">{{ row.line.quantity|qty }} {{ row.line.product.get_unit_display }}</td>
-                <td class="text-right tabular-nums">{{ row.amount|money }}</td>
-                <td>{% if row.line.purchase_line_id %}<a class="underline" href="{% url 'purchase_detail' row.line.purchase_line.order_id %}">{{ row.line.purchase_line.order.document.number }}</a>{% else %}—{% endif %}</td>
+                {% if right.purchase_prices %}<td class="text-right tabular-nums">{{ row.amount|money }}</td>{% endif %}
+                <td>{% if row.line.purchase_line_id %}{% if can.purchase_detail %}<a class="underline" href="{% url 'purchase_detail' row.line.purchase_line.order_id %}">{{ row.line.purchase_line.order.document.number }}</a>{% else %}{{ row.line.purchase_line.order.document.number }}{% endif %}{% else %}—{% endif %}</td>
               </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+      {% if right.purchase_prices %}
       <div class="card p-4 text-sm">
         <h2 class="mb-2 text-base font-semibold">Открытые суммы</h2>
         <ul>{% for row in debts %}<li>{{ row.item.get_side_display }} <span class="tabular-nums">{{ row.left|money }}</span> {{ row.item.currency }}</li>{% empty %}<li class="text-slate-500">Открытых сумм нет.</li>{% endfor %}</ul>
       </div>
+      {% endif %}
     </div>
   </div>
 

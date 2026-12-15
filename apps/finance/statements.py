@@ -24,6 +24,7 @@ from apps.finance.models import (
     BankStatement,
     CashOperation,
     ExpenseCategory,
+    ExpenseGroup,
     MoneyAccount,
     MoneyDocument,
     MoneyMove,
@@ -419,7 +420,9 @@ def _party_like(name, **flags):
 def _article(purpose):
     # Compared in Python: the database may not fold the case of Cyrillic letters.
     text = (purpose or "").lower()
-    articles = list(ExpenseCategory.objects.filter(active=True).order_by("pk"))
+    articles = list(
+        ExpenseCategory.objects.filter(active=True).exclude(group__section=ExpenseGroup.Section.INCOME).order_by("pk")
+    )
     for marks, names in ARTICLE_RULES:
         if any(mark in text for mark in marks):
             for article in articles:

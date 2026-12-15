@@ -1,6 +1,6 @@
 {% extends "ui/shell.html" %}
 {% load ui_format %}
-{% block title %}{{ money.operation.name }} {{ money.document.number }} — Мариам-Ош ERP{% endblock %}
+{% block title %}{{ money.operation.name }} {{ money.document.number }}{% endblock %}
 {% block breadcrumb %}Финансы / {{ money.document.number }}{% endblock %}
 {% block heading %}{{ money.operation.name }} {{ money.document.number }} от {{ money.document.effective_date|date:"d/m/Y" }}{% endblock %}
 {% block content %}

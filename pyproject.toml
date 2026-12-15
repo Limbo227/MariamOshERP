@@ -3,6 +3,7 @@ DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = ["test_*.py"]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["section(code): страницы раздела; тест пропускается у предприятия, где раздел выключен"]
 
 [tool.ruff]
 target-version = "py315"

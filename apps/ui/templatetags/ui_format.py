@@ -134,9 +134,19 @@ SECTIONS = {
         "bank_statements",
         "bank_statement_delete",
         "deposit_create",
+        "cash_in",
+        "cash_out",
+        "group_out_create",
+        "group_in_create",
+        "loan_give",
+        "loan_return",
+        "loan_withhold",
+        "income_create",
+        "settlements",
+        "settlement_opening",
     },
     "stock": {"stock_list", "move_list"},
-    "reports": {"report_procurement", "report_shipments", "report_suppliers", "report_money"},
+    "reports": {"report_procurement", "report_shipments", "report_suppliers", "report_money", "report_cashflow"},
     "production": {"production_list", "production_create", "production_detail", "production_delete"},
     "lab": {"lab_wagons", "lab_wagon", "lab_passport", "lab_flour"},
     "sales": {"sale_list", "sale_create", "sale_detail", "sale_print", "sale_delete", "sale_customer", "customer_debts"},
@@ -186,11 +196,78 @@ def tab_class(request, *names):
     return "whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm text-slate-600 no-underline hover:text-slate-900"
 
 
+def _url_allowed(url, request):
+    from urllib.parse import urlsplit
+
+    from django.urls import Resolver404, resolve
+
+    from apps.ui.sections import page_allowed
+
+    try:
+        name = resolve(urlsplit(url).path).url_name
+    except Resolver404:
+        return True
+    return name is None or page_allowed(name, request.user)
+
+
+@register.filter
+def if_allowed(url, request):
+    """The url if the person may open its page, else "" (an action the person cannot use is not shown)."""
+    return url if url and _url_allowed(url, request) else ""
+
+
+@register.filter
+def allowed(items, request):
+    """Menu items [{label, url, ...}] whose page the person may open (apps/ui/sections.page_allowed)."""
+    return [item for item in items or () if _url_allowed(item.get("url", ""), request)]
+
+
 @register.simple_tag
 def sidebar(request):
     from apps.ui.navigation import sidebar as build
 
-    return build(section_of(request), _url_name(request))
+    return build(section_of(request), _url_name(request), request.user)
+
+
+@register.simple_tag
+def money_word(request, name):
+    """A money list's name for this person: «Кассовая книга» at the cash desk, «Движение по счетам» at the bank."""
+    from apps.ui.navigation import money_word as word
+
+    return word(name, request.user)
+
+
+@register.simple_tag
+def block_of(request):
+    """The block of the workplace's top bar this page belongs to (apps/ui/navigation.py)."""
+    from apps.ui.navigation import BLOCK_OF_SECTION
+
+    return BLOCK_OF_SECTION.get(section_of(request), "")
+
+
+@register.simple_tag
+def favorite_star(request):
+    """The star in a page's title: adds the page to «Избранное» or takes it out (static/js/favorites.js)."""
+    from django.middleware.csrf import get_token
+    from django.urls import reverse
+    from django.utils.html import format_html
+
+    from apps.ui.favorites import star
+
+    state = star(request)
+    if state is None:
+        return ""
+    return format_html(
+        '<button type="button" class="fav-star{}" data-favorite-star data-url="{}" data-action="{}" data-csrf="{}" '
+        'aria-pressed="{}" title="{}">{}<span class="sr-only">Избранное</span></button>',
+        " is-on" if state["on"] else "",
+        state["url"],
+        reverse("favorite_toggle"),
+        get_token(request),
+        "true" if state["on"] else "false",
+        "Убрать из избранного" if state["on"] else "Добавить в избранное",
+        icon("star", "h-5 w-5"),
+    )
 
 
 # Line icons (24×24, stroke = currentColor). Same set as the UI prototype.
@@ -211,6 +288,10 @@ _ICONS = {
     "check": '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     "menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
     "logout": '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/>',
+    "star": '<path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>',
+    "back": '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    "forward": '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    "eye": '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
 }
 
 

@@ -1,0 +1,50 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% comment %}
+  Home of a person without the boss's overview (apps/ui/views.py): their cash desks or bank
+  accounts with today's money, and buttons for what they may create. The sections are on the
+  workplace's top bar and their pages in «Избранное», so they are not repeated here.
+{% endcomment %}
+{% block title %}Главная{% endblock %}
+{% block breadcrumb %}Главная{% endblock %}
+{% block heading %}{{ user.get_full_name|default:user.get_username }}{% endblock %}
+{% block content %}
+  {% if roles %}<p class="text-sm text-slate-600">{% if roles|length == 1 %}Должность{% else %}Должности{% endif %}: {{ roles|join:", " }}.</p>{% endif %}
+
+  {% if accounts %}
+    <section class="card mt-4 max-w-4xl overflow-x-auto">
+      <h2 class="flex items-center justify-between gap-3 p-3 text-base font-semibold">{% if right.cash and not right.bank %}Кассы{% elif right.bank and not right.cash %}Банковские счета{% else %}Деньги на счетах{% endif %} <span class="text-xs font-normal text-slate-500">сегодня, {{ today|dmy }}</span></h2>
+      <table class="data-table">
+        <thead><tr><th>Касса или счёт</th><th class="text-right">Пришло сегодня</th><th class="text-right">Ушло сегодня</th><th class="text-right">Остаток</th></tr></thead>
+        <tbody>
+          {% for account in accounts %}
+            <tr data-href="{% url 'cash_book' %}?account={{ account.pk }}">
+              <td>{{ account.name }}</td>
+              <td class="text-right tabular-nums">{% if account.came_today %}{{ account.came_today|money }}{% else %}<span class="text-slate-400">—</span>{% endif %}</td>
+              <td class="text-right tabular-nums">{% if account.went_today %}{{ account.went_today|money }}{% else %}<span class="text-slate-400">—</span>{% endif %}</td>
+              <td class="text-right font-semibold tabular-nums">{{ account.current_balance|money }} {{ account.currency }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% endif %}
+
+  {% if create %}
+    <section class="mt-5 max-w-4xl" aria-labelledby="home-create">
+      <h2 id="home-create" class="text-base font-semibold">Создать</h2>
+      <div class="card mt-2 divide-y divide-slate-100">
+        {% for block in create %}
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+            <span class="flex w-36 shrink-0 items-center gap-2 text-sm text-slate-500">{% icon block.icon "h-4 w-4" %}{{ block.label }}</span>
+            <div class="flex flex-1 flex-wrap gap-2">
+              {% for link in block.links %}<a class="btn-ghost" href="{{ link.url }}"><span class="font-bold text-accent" aria-hidden="true">+</span>{{ link.label }}</a>{% endfor %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+
+  <p class="mt-6 max-w-4xl text-sm text-slate-500">Все разделы — на панели сверху. Страницы, нужные каждый день, держите в «Избранном» слева: звёздочка рядом с названием страницы добавляет её туда или убирает.</p>
+{% endblock %}

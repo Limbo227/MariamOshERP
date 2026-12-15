@@ -47,8 +47,9 @@ def test_clerk_cannot_open_dashboard(client):
     client.force_login(clerk)
     response = client.get(reverse("dashboard"))
     assert response.status_code == 403
-    assert "Нет доступа" in response.content.decode()
-    assert "Главная" in response.content.decode()
+    html = response.content.decode()
+    assert "Нет доступа" in html
+    assert "не назначена должность" in html
 
 
 def test_inactive_boss_cannot_open_dashboard(client, boss):
