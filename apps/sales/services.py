@@ -7,7 +7,7 @@ from django.db import transaction
 from apps.core.models import Document, Party
 from apps.core.services import commercial_lines, draft_document, post_document, require_active
 from apps.finance.models import OpenItem
-from apps.finance.services import add_open_item
+from apps.finance.services import add_open_item, auto_allocate
 from apps.sales.models import Sale, SaleLine
 
 
@@ -27,7 +27,12 @@ def record_sale(*, customer, effective_date, lines, note="", actor=None, driver=
     for product, quantity, price, bags, amount in prepared:
         SaleLine.objects.create(sale=sale, product=product, quantity=quantity, price=price, amount=amount, bags=bags)
         total += amount
-    add_open_item(document, customer, OpenItem.Side.THEY_OWE, OpenItem.Lane.RECEIVABLE, total, f"Продажа {document.number}")
+    debt = add_open_item(
+        document, customer, OpenItem.Side.THEY_OWE, OpenItem.Lane.RECEIVABLE, total, f"Продажа {document.number}"
+    )
+    # Money the customer paid ahead (an advance) closes this sale first, oldest advance first,
+    # the same as when a sale is changed. Without it the customer shows a debt and an advance at once.
+    auto_allocate(debt, document)
     post_document(
         document,
         snapshot={
@@ -244,7 +249,6 @@ def update_sale(
     A later payment of the customer that had closed this sale stays and closes it again.
     """
     from apps.core.posting import delete_document, unpost_document
-    from apps.finance.services import auto_allocate
 
     sale = Sale.objects.select_related("document").select_for_update(of=("self",)).get(pk=sale.pk)
     reason = sale_change_blocker(sale)

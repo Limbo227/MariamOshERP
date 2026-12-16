@@ -230,9 +230,12 @@ def _line(side, money, move, value):
         group = article.group if kind == "expenses" and article is not None and article.group_id else None
         side.add(kind, label, value, group=group, filters={"kind": kind, "article": article.pk if article else ""})
     elif kind == "customers":
-        method = money.get_payment_method_display() or "Наличными"
-        position = {"CASH": 1, "QR": 2, "TRANSFER": 3}.get(money.payment_method, 4)
-        side.add(kind, method, value, filters={"kind": kind}, position=position)
+        # Money taken with the sale, and money that came later and paid off a debt (or ahead, as an advance).
+        method = (money.get_payment_method_display() or "Наличными").lower()
+        at_sale = bool(money.sale_id)
+        label = f"{'Оплата при продаже' if at_sale else 'Погашение долга'}: {method}"
+        position = (0 if at_sale else 10) + {"CASH": 1, "QR": 2, "TRANSFER": 3}.get(money.payment_method, 4)
+        side.add(kind, label, value, filters={"kind": kind}, position=position)
     elif kind in ("suppliers", "group", "loans"):
         side.add(kind, money.party.name if money.party_id else "—", value, filters={"kind": kind, "party": money.party_id or ""})
     elif kind == "accountable":
