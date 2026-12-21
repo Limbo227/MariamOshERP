@@ -6,28 +6,47 @@
 {% block content %}
   <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
     <form method="get" class="flex flex-wrap items-end gap-2">
-      <label class="text-sm">День
-        <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="day" value="{{ day|dmy }}" class="field-input w-44">
+      <label class="text-sm">С
+        <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|dmy }}" class="field-input w-36">
+      </label>
+      <label class="text-sm">По
+        <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|dmy }}" class="field-input w-36">
       </label>
       <label class="text-sm">Покупатель
-        <select name="customer" class="field-input w-64">
+        <select name="customer" class="field-input w-56">
           <option value="">Все</option>
           {% for customer in customers %}<option value="{{ customer.pk }}" {% if customer_id == customer.pk|stringformat:"s" %}selected{% endif %}>{{ customer.name }}</option>{% endfor %}
         </select>
       </label>
+      <label class="text-sm">Номенклатура
+        <select name="product" class="field-input w-56">
+          <option value="">Вся</option>
+          {% for product in products %}<option value="{{ product.pk }}" {% if product_id == product.pk|stringformat:"s" %}selected{% endif %}>{{ product.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">Оплата
+        <select name="paid" class="field-input w-48">
+          <option value="">Все продажи</option>
+          {% for key, label in paid_filters %}<option value="{{ key }}" {% if paid == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
       <button class="btn-ghost">Показать</button>
-      {% if day or customer_id %}<a href="{% url 'sale_list' %}" class="btn-ghost">Сбросить</a>{% endif %}
+      {% if filtered %}<a href="{% url 'sale_list' %}" class="btn-ghost">Сбросить</a>{% endif %}
     </form>
     <a href="{% url 'sale_create' %}" class="btn-primary">{% icon "plus" "h-4 w-4" %}Продажа</a>
   </div>
   <div class="mb-4 grid gap-3 sm:grid-cols-3">
     <div class="card p-4"><span class="text-sm text-slate-500">Продано</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.total|money }} сом</p></div>
-    <div class="card p-4"><span class="text-sm text-slate-500">Оплачено сразу</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.paid|money }} сом</p></div>
-    <div class="card p-4"><span class="text-sm text-slate-500">Под реализацию</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.credit|money }} сом</p></div>
+    <div class="card p-4"><span class="text-sm text-slate-500">Оплачено при продаже</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.paid|money }} сом</p></div>
+    <div class="card p-4"><span class="text-sm text-slate-500">В долг</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.credit|money }} сом</p></div>
   </div>
+  <p class="mb-3 max-w-3xl text-sm text-slate-600">
+    «Оплачено при продаже» — деньги, принятые в самой продаже. «В долг» — остальное. Деньги, которые покупатель принёс потом,
+    — это «Погашение долга и аванс» в «Поступлениях» и в «Денежном потоке»; сколько он должен сейчас — в «Покупатели и долги».
+  </p>
   <div class="card overflow-x-auto">
     <table class="data-table">
-      <thead><tr><th>Дата</th><th>Накладная</th><th>Покупатель</th><th>Товары</th><th class="text-right">Сумма</th><th class="text-right">Оплачено</th><th class="text-right">В долг</th><th>Водитель</th><th>Состояние</th><th><span class="sr-only">Действия</span></th></tr></thead>
+      <thead><tr><th>Дата</th><th>Накладная</th><th>Покупатель</th><th>Товары</th><th class="text-right">Сумма</th><th class="text-right">Оплачено при продаже</th><th class="text-right">В долг</th><th>Водитель</th><th>Состояние</th><th><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>
         {% for row in rows %}
           {% url 'sale_detail' row.sale.pk as open_url %}

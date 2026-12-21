@@ -1,4 +1,4 @@
-"""Кассир: статьи по группам, передачи в наши предприятия, займы, прочие поступления, журналы и движение денег."""
+"""Кассир: статьи по группам, передачи в наши предприятия, займы, прочие поступления, журналы и денежный поток."""
 
 from datetime import date
 from decimal import Decimal
@@ -173,9 +173,26 @@ def test_the_report_tells_money_taken_with_a_sale_from_debt_paid_later(desk):
     report = cash_flow([desk.cash], START, DAY)
     customers = next(section for section in report["money_in"] if section["key"] == "customers")
     assert [(line["label"], line["amount"]) for line in customers["lines"]] == [
-        ("Оплата при продаже: наличными", D("13500")),
-        ("Погашение долга: наличными", D("70000")),
+        ("Оплата при продаже", D("13500")),
+        ("Погашение долга и авансы", D("70000")),
     ]
+    assert [(child["label"], child["amount"]) for child in customers["lines"][1]["children"]] == [
+        (desk.customer.name, D("70000"))
+    ]
+
+
+def test_the_money_report_puts_every_month_beside_the_total(desk):
+    from datetime import timedelta
+
+    from apps.finance.cashflow import cash_flow_by_month
+
+    money(desk, "expense", "15000", expense_category=article("FUEL"))
+    report = cash_flow_by_month([desk.cash], START - timedelta(days=40), DAY)
+    assert len(report["months"]) >= 2
+    fuel = next(section for section in report["money_out"] if section["key"] == "expenses")
+    assert sum(fuel["months"]) == fuel["total"] == D("15000")
+    assert report["month_opening"][0] == report["opening"]
+    assert report["month_closing"][-1] == report["closing"]
 
 
 def test_an_expense_reported_from_accountable_money_moves_to_its_article(desk):

@@ -59,6 +59,8 @@ EVERYONE = frozenset({"*"})  # anyone with a role: the workplace and the home pa
 # Money pages: open to the cash desk and to the bank; which accounts each sees is
 # apps/ui/access.money_kinds().
 MONEY = any_of(CASH, BANK)
+# «Дебиторы»: anyone who deals with debts; each sees the tabs of their own rights (apps/ui/analysis.py).
+DEBTS = any_of(SALES, PURCHASE, CASH, BANK)
 
 
 @dataclass(frozen=True)

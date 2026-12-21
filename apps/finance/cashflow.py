@@ -1,6 +1,6 @@
 """Money of a period by what it was.
 
-The cash journals («Поступления», «Выплаты») and the report «Движение денег» use one classification:
+The cash journals («Поступления», «Выплаты») and the report «Денежный поток» use one classification:
 the kind of operation first, then the article's group for expenses. Transfers between the accounts
 being looked at are left out: they are neither income nor spending.
 
@@ -77,6 +77,14 @@ def kind_of(money):
     return "other"
 
 
+# Money from a customer: taken in the sale itself, or later, for a debt or ahead (an advance).
+PAID_KINDS = {"sale": "Оплата при продаже", "debt": "Погашение долга и аванс"}
+
+
+def paid_kind(money):
+    return "sale" if money.sale_id else "debt"
+
+
 def article_kind(article):
     if article is None or article.group_id is None:
         return "expenses"
@@ -121,6 +129,10 @@ def describe(money, move):
     if kind in ("expenses", "investment", "owner", "income") and article is not None:
         what = article.name
         group = article.group.name if article.group_id else ""
+    elif kind == "customers" and not is_out(move):
+        # As 1C names it: money taken with the sale, or money that came later for a debt or ahead.
+        what = PAID_KINDS[paid_kind(money)]
+        group = f"по продаже {money.sale.document.number}" if money.sale_id else ""
     else:
         what = money.operation.name
         group = ""
@@ -182,7 +194,21 @@ def journal(accounts, start, end, *, direction, cancelled=False):
     return rows
 
 
-# ---------- Report «Движение денег» ----------
+# ---------- Report «Денежный поток» ----------
+
+
+class Heading:
+    """A heading over lines that is not a group of articles: «Оплата при продаже», «Погашение долга»."""
+
+    def __init__(self, pk, name, position, filters=None):
+        self.pk = pk
+        self.name = name
+        self.position = position
+        self.filters = filters or {}
+
+
+AT_SALE = Heading("at-sale", "Оплата при продаже", 0, {"kind": "customers", "paid": "sale"})
+REPAID = Heading("repaid", "Погашение долга и авансы", 1, {"kind": "customers", "paid": "debt"})
 
 
 class _Side:
@@ -195,9 +221,10 @@ class _Side:
         section["total"] += amount
         lines = section["lines"]
         if group is not None:
+            filters_of_group = group.filters if isinstance(group, Heading) else {"group": group.pk}
             parent = lines.setdefault(
                 ("group", group.pk),
-                {"label": group.name, "amount": ZERO, "children": {}, "position": group.position, "filters": {"group": group.pk}},
+                {"label": group.name, "amount": ZERO, "children": {}, "position": group.position, "filters": filters_of_group},
             )
             parent["amount"] += amount
             lines = parent["children"]
@@ -230,12 +257,12 @@ def _line(side, money, move, value):
         group = article.group if kind == "expenses" and article is not None and article.group_id else None
         side.add(kind, label, value, group=group, filters={"kind": kind, "article": article.pk if article else ""})
     elif kind == "customers":
-        # Money taken with the sale, and money that came later and paid off a debt (or ahead, as an advance).
-        method = (money.get_payment_method_display() or "Наличными").lower()
-        at_sale = bool(money.sale_id)
-        label = f"{'Оплата при продаже' if at_sale else 'Погашение долга'}: {method}"
-        position = (0 if at_sale else 10) + {"CASH": 1, "QR": 2, "TRANSFER": 3}.get(money.payment_method, 4)
-        side.add(kind, label, value, filters={"kind": kind}, position=position)
+        # Money taken with the sale, and money that came later and paid off a debt (or ahead, as an advance):
+        # under each, the customers.
+        heading = AT_SALE if money.sale_id else REPAID
+        name = money.party.name if money.party_id else "—"
+        filters = {"kind": kind, "paid": paid_kind(money), "party": money.party_id or ""}
+        side.add(kind, name, value, group=heading, filters=filters)
     elif kind in ("suppliers", "group", "loans"):
         side.add(kind, money.party.name if money.party_id else "—", value, filters={"kind": kind, "party": money.party_id or ""})
     elif kind == "accountable":
@@ -278,7 +305,7 @@ def _reclassified(accounts, start, end):
 
 
 def cash_flow(accounts, start, end):
-    """The report «Движение денег»: opening, money in and out by sections and lines, closing."""
+    """The report «Денежный поток»: opening, money in and out by sections and lines, closing."""
     accounts = list(accounts)
     account_ids = {account.pk for account in accounts}
     opening = (
@@ -327,6 +354,54 @@ def cash_flow(accounts, start, end):
     }
 
 
+def months_of(start, end):
+    """[(first day, last day)] of every month the period touches, cut to the period."""
+    import calendar
+    from datetime import date
+
+    result = []
+    year, month = start.year, start.month
+    while (year, month) <= (end.year, end.month):
+        first = max(start, date(year, month, 1))
+        last = min(end, date(year, month, calendar.monthrange(year, month)[1]))
+        result.append((first, last))
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return result
+
+
+def cash_flow_by_month(accounts, start, end):
+    """The report for the period, and in every section and line the amount of each month beside the total."""
+    accounts = list(accounts)
+    report = cash_flow(accounts, start, end)
+    months = months_of(start, end)
+    parts = [cash_flow(accounts, first, last) for first, last in months]
+
+    def amounts(report_side):
+        found = {}
+        for section in report_side:
+            found[(section["key"],)] = section["total"]
+            for line in section["lines"]:
+                found[(section["key"], line["label"])] = line["amount"]
+                for child in line.get("children", []):
+                    found[(section["key"], line["label"], child["label"])] = child["amount"]
+        return found
+
+    for side in ("money_in", "money_out"):
+        by_month = [amounts(part[side]) for part in parts]
+        for section in report[side]:
+            section["months"] = [found.get((section["key"],), ZERO) for found in by_month]
+            for line in section["lines"]:
+                line["months"] = [found.get((section["key"], line["label"]), ZERO) for found in by_month]
+                for child in line.get("children", []):
+                    child["months"] = [found.get((section["key"], line["label"], child["label"]), ZERO) for found in by_month]
+    report["months"] = months
+    report["month_opening"] = [part["opening"] for part in parts]
+    report["month_in"] = [part["total_in"] for part in parts]
+    report["month_out"] = [part["total_out"] for part in parts]
+    report["month_closing"] = [part["closing"] for part in parts]
+    return report
+
+
 # ---------- Which accounts ----------
 
 
@@ -359,6 +434,8 @@ def scope_accounts(value, accounts, default="cash-first"):
         return [a for a in accounts if a.currency == "KGS"]
     if value == "cash":
         return [a for a in accounts if a.kind == MoneyAccount.Kind.CASH and a.currency == "KGS"]
+    if value == "bank":
+        return [a for a in accounts if a.kind == MoneyAccount.Kind.BANK and a.currency == "KGS"]
     chosen = [a for a in accounts if str(a.pk) == value]
     if chosen:
         return chosen

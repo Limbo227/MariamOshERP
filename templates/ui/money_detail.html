@@ -6,9 +6,9 @@
 {% block content %}
   {% url 'finance_home' as close_url %}
   {% if form %}
-    {% include "ui/_doc_bar.html" with form_id="money-form" state=state close_url=close_url post_confirm="Провести документ заново? Деньги и зачёт долга пересчитаются." %}
+    {% include "ui/_doc_bar.html" with form_id="money-form" state=state related_url=related_url close_url=close_url post_confirm="Провести документ заново? Деньги и зачёт долга пересчитаются." %}
   {% else %}
-    {% include "ui/_doc_bar.html" with form_id="" state=state close_url=close_url note=locked %}
+    {% include "ui/_doc_bar.html" with form_id="" state=state related_url=related_url close_url=close_url note=locked %}
   {% endif %}
   {% if reversal %}
     <div class="mb-4 max-w-3xl rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">

@@ -42,7 +42,13 @@
   {% if kinds %}
     <div class="mb-4 flex flex-wrap gap-2 print:hidden">
       {% for row in kinds %}
-        <a href="{{ row.url }}" class="rounded-lg border px-3 py-2 text-sm no-underline {% if row.key == kind %}border-teal-brand bg-teal-50 text-teal-900{% else %}border-line bg-white text-ink hover:bg-slate-50{% endif %}">
+        <a href="{{ row.url }}" class="rounded-lg border px-3 py-2 text-sm no-underline {% if row.key == kind and not paid %}border-teal-brand bg-teal-50 text-teal-900{% else %}border-line bg-white text-ink hover:bg-slate-50{% endif %}">
+          <span class="block text-xs text-slate-500">{{ row.label }}</span>
+          <span class="font-semibold tabular-nums">{{ row.amount|money }}</span>
+        </a>
+      {% endfor %}
+      {% for row in paid_cards %}
+        <a href="{{ row.url }}" class="rounded-lg border border-dashed px-3 py-2 text-sm no-underline {% if row.key == paid %}border-teal-brand bg-teal-50 text-teal-900{% else %}border-line bg-white text-ink hover:bg-slate-50{% endif %}">
           <span class="block text-xs text-slate-500">{{ row.label }}</span>
           <span class="font-semibold tabular-nums">{{ row.amount|money }}</span>
         </a>
@@ -75,6 +81,6 @@
   </div>
   <p class="mt-3 text-sm text-slate-600 print:hidden">
     {% if direction == "in" %}Деньги, которые пришли в кассу или на счёт. Взнос из другой своей кассы — это перемещение, а не доход.{% else %}Деньги, которые ушли из кассы или со счёта. Расходы предприятия, деньги собственнику, передачи в наши предприятия и займы показаны отдельно.{% endif %}
-    Сводка по статьям — <a class="underline" href="{% url 'report_cashflow' %}?account={{ scope }}&date_from={{ date_from|date:'Y-m-d' }}&date_to={{ date_to|date:'Y-m-d' }}">Движение денег</a>.
+    Сводка по статьям — <a class="underline" href="{% url 'report_cashflow' %}?account={{ scope }}&date_from={{ date_from|date:'Y-m-d' }}&date_to={{ date_to|date:'Y-m-d' }}">Денежный поток</a>.
   </p>
 {% endblock %}

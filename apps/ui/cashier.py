@@ -1,4 +1,4 @@
-"""Кассир: журналы «Поступления» и «Выплаты», займы и предприятия группы, движение денег."""
+"""Кассир: журналы «Поступления» и «Выплаты», займы и предприятия группы, денежный поток."""
 
 from decimal import Decimal
 from urllib.parse import urlencode
@@ -11,7 +11,14 @@ from django.utils import timezone
 
 from apps.core.models import Document, Party
 from apps.core.services import record_opening
-from apps.finance.cashflow import KIND_LABELS, cash_flow, journal, scope_accounts, scope_choices
+from apps.finance.cashflow import (
+    KIND_LABELS,
+    PAID_KINDS,
+    journal,
+    paid_kind,
+    scope_accounts,
+    scope_choices,
+)
 from apps.finance.models import CashOperation, ExpenseCategory, ExpenseGroup, OpenItem
 from apps.finance.services import group_balance, loan_balance, record_money
 from apps.ui.access import default_account, fit_accounts, may_handle_money, money_kinds
@@ -86,15 +93,21 @@ def cash_journal(request, direction):
     cancelled = show_cancelled(request)
     rows = journal(chosen, start, end, direction=direction, cancelled=cancelled) if chosen else []
     by_kind = {}
+    by_paid = {}
     for row in rows:
         by_kind[row["kind"]] = by_kind.get(row["kind"], ZERO) + row["amount"]
+        if row["kind"] == "customers" and direction == "in":
+            by_paid[paid_kind(row["money"])] = by_paid.get(paid_kind(row["money"]), ZERO) + row["amount"]
     kind = request.GET.get("kind", "")
     article = request.GET.get("article", "")
     group = request.GET.get("group", "")
     party = request.GET.get("party", "")
+    paid = request.GET.get("paid", "") if request.GET.get("paid") in PAID_KINDS else ""
     q = (request.GET.get("q") or "").strip()
     if kind:
         rows = [row for row in rows if row["kind"] == kind]
+    if paid:
+        rows = [row for row in rows if row["kind"] == "customers" and paid_kind(row["money"]) == paid]
     if article.isdigit():
         rows = [row for row in rows if row["money"].expense_category_id == int(article)]
     if group.isdigit():
@@ -114,12 +127,17 @@ def cash_journal(request, direction):
         ]
     total = sum((row["amount"] for row in rows), ZERO)
     params = request.GET.copy()
-    for key in ("kind", "article", "group", "party"):
+    for key in ("kind", "article", "group", "party", "paid"):
         params.pop(key, None)
     base = params.urlencode()
     kinds = [
         {"key": key, "label": KIND_LABELS[key], "amount": amount, "url": f"?{base}&kind={key}" if base else f"?kind={key}"}
         for key, amount in sorted(by_kind.items(), key=lambda pair: -pair[1])
+    ]
+    paid_cards = [
+        {"key": key, "label": label, "amount": by_paid[key], "url": f"?{base}&kind=customers&paid={key}" if base else f"?kind=customers&paid={key}"}
+        for key, label in PAID_KINDS.items()
+        if key in by_paid
     ]
     filter_label = ""
     if article.isdigit():
@@ -130,6 +148,8 @@ def cash_journal(request, direction):
         filter_label = Party.objects.filter(pk=party).values_list("name", flat=True).first() or ""
     elif kind:
         filter_label = KIND_LABELS.get(kind, "")
+    if paid:
+        filter_label = " · ".join(label for label in (PAID_KINDS[paid], filter_label) if label)
     heading = money_word("cash_in" if direction == "in" else "cash_out", request.user)
     return render(
         request,
@@ -146,9 +166,11 @@ def cash_journal(request, direction):
             "total": total,
             "kinds": kinds,
             "kind": kind,
+            "paid_cards": paid_cards,
+            "paid": paid,
             "filter_label": filter_label,
             "clear_url": f"?{base}" if base else "?",
-            "keep": [(key, request.GET[key]) for key in ("kind", "article", "group", "party") if request.GET.get(key)],
+            "keep": [(key, request.GET[key]) for key in ("kind", "article", "group", "party", "paid") if request.GET.get(key)],
             "q": q,
             "cancelled": cancelled,
             "create": _create_links(direction, chosen, request.get_full_path(), request.user),
@@ -427,16 +449,36 @@ def settlement_opening(request):
     )
 
 
-# ---------- Отчёт «Движение денег» ----------
+# ---------- Отчёт «Денежный поток» ----------
+
+
+def _flow_tabs(accounts, scope):
+    """Касса / Банк / Все on top, as far as the person has both; a single account stays in the list below."""
+    kinds = {account.kind for account in accounts if account.currency == "KGS"}
+    tabs = []
+    if "CASH" in kinds:
+        tabs.append(("cash", "Касса"))
+    if "BANK" in kinds:
+        tabs.append(("bank", "Банк"))
+    if len(tabs) < 2:
+        return []
+    tabs.append(("all", "Все"))
+    return [{"key": key, "label": label, "active": key == scope} for key, label in tabs]
 
 
 @erp_page
 def report_cashflow(request):
+    from apps.finance.cashflow import cash_flow_by_month
+    from apps.ui.export import csv_response, wants_file
+
     accounts, choices = scope_choices(money_kinds(request.user))
     scope = request.GET.get("account", "") or "all"
     chosen = scope_accounts(scope, accounts, default="all")
     start, end = _period(request)
-    report = cash_flow(chosen, start, end)
+    months_mode = request.GET.get("months") == "1"
+    report = cash_flow_by_month(chosen, start, end)
+    if wants_file(request):
+        return csv_response(f"denezhnyi-potok-{start:%Y%m%d}-{end:%Y%m%d}", _cashflow_rows(report, chosen, start, end, months_mode))
     journal_base = {"account": scope, "date_from": start.isoformat(), "date_to": end.isoformat()}
     for side, name in ((report["money_in"], "cash_in"), (report["money_out"], "cash_out")):
         url = reverse(name)
@@ -446,22 +488,73 @@ def report_cashflow(request):
                 _link(line, url, journal_base)
                 for child in line.get("children", []):
                     _link(child, url, journal_base)
+    params = request.GET.copy()
+    params.pop("export", None)
+
+    def query(**changes):
+        copy = params.copy()
+        for key, value in changes.items():
+            if value:
+                copy[key] = value
+            else:
+                copy.pop(key, None)
+        return copy.urlencode()
+
+    tabs = _flow_tabs(accounts, scope)
+    for tab in tabs:
+        tab["query"] = query(account=tab["key"])
+    if tabs:
+        choices = [*choices, ("bank", "Все банковские счета — KGS")]
     return render(
         request,
         "ui/report_cashflow.html",
         {
             "report": report,
             "sides": [
-                (report["money_in"], "Поступило", report["total_in"]),
-                (report["money_out"], "Ушло", report["total_out"]),
+                (report["money_in"], "Поступления", report["total_in"], report["month_in"]),
+                (report["money_out"], "Платежи", report["total_out"], report["month_out"]),
             ],
             "choices": choices,
+            "tabs": tabs,
             "scope": scope,
             "chosen": chosen,
             "date_from": start,
             "date_to": end,
+            "months_mode": months_mode,
+            "month_names": [_month_name(first) for first, _last in report["months"]],
+            "months_query": query(months="" if months_mode else "1"),
+            "export_query": query(export="csv"),
         },
     )
+
+
+MONTH_NAMES = ("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь")
+
+
+def _month_name(day):
+    return MONTH_NAMES[day.month - 1] + ("" if day.year == timezone.localdate().year else f" {day.year}")
+
+
+def _cashflow_rows(report, chosen, start, end, months_mode):
+    names = [_month_name(first) for first, _last in report["months"]] if months_mode else []
+    out = [
+        [f"Денежный поток: {', '.join(account.name for account in chosen)}, с {start:%d.%m.%Y} по {end:%d.%m.%Y}"],
+        ["Статья", "Итого", *names],
+        ["Остаток на начало", report["opening"], *(report["month_opening"] if months_mode else [])],
+    ]
+    for side, title, total, month_totals in (
+        (report["money_in"], "Поступления", report["total_in"], report["month_in"]),
+        (report["money_out"], "Платежи", report["total_out"], report["month_out"]),
+    ):
+        out.append([title, total, *(month_totals if months_mode else [])])
+        for section in side:
+            out.append(["  " + section["label"], section["total"], *(section["months"] if months_mode else [])])
+            for line in section["lines"]:
+                out.append(["    " + line["label"], line["amount"], *(line["months"] if months_mode else [])])
+                for child in line.get("children", []):
+                    out.append(["      " + child["label"], child["amount"], *(child["months"] if months_mode else [])])
+    out.append(["Остаток на конец", report["closing"], *(report["month_closing"] if months_mode else [])])
+    return out
 
 
 def _link(line, url, base):
