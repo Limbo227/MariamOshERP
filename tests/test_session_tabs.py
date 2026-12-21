@@ -24,7 +24,8 @@ def test_the_workplace_opens_at_the_root_with_home_pinned(boss):
     response = boss.get("/", **ON_ITS_OWN)
     html = response.content.decode()
     assert response.status_code == 200
-    assert 'id="ws"' in html and 'data-home="/home/"' in html and 'data-limit="10"' in html
+    assert 'id="ws"' in html and 'data-home="/home/"' in html
+    assert 'data-limit="15"' in html and 'data-live="8"' in html
     assert "js/workspace.js" in html
     assert reverse("dashboard") == "/home/"
     assert boss.get(reverse("dashboard")).status_code == 200

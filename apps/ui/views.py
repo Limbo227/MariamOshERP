@@ -8,6 +8,12 @@ from apps.ui.http import erp_page
 from apps.ui.queries import dashboard_context
 from apps.ui.roles import OVERVIEW
 
+# Open windows of the workplace (static/js/workspace.js): at most WINDOW_LIMIT, of which only the
+# WINDOWS_LOADED most recently used keep their page in the browser's memory; an older one loads its
+# page again, at the same address and scroll, when opened. A form being filled in is never unloaded.
+WINDOW_LIMIT = 15
+WINDOWS_LOADED = 8
+
 
 class WorkplaceLoginView(LoginView):
     template_name = "registration/login.html"
@@ -36,7 +42,8 @@ def workspace(request):
         request,
         "ui/workspace.html",
         {
-            "tab_limit": 10,
+            "tab_limit": WINDOW_LIMIT,
+            "tab_live": WINDOWS_LOADED,
             "company_switcher": switcher(request),
             "blocks": menu,
             "favorites": kept,

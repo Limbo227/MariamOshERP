@@ -105,7 +105,7 @@
       var row = event.target.closest("tr[data-href]");
       if (row && !event.target.closest("a, button, input, select, textarea, summary, details, label")) {
         if (window.ErpEmbedded && (event.ctrlKey || event.metaKey || window.ErpEmbedded.pinned())) {
-          window.ErpEmbedded.open(row.dataset.href, "");
+          window.ErpEmbedded.open(row.dataset.href, "", event.ctrlKey || event.metaKey);
         } else {
           window.location.href = row.dataset.href;
         }
