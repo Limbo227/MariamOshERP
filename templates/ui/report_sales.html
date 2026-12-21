@@ -1,0 +1,136 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Продажи{% endblock %}
+{% block breadcrumb %}Отчёты / Продажи{% endblock %}
+{% block heading %}Продажи{% endblock %}
+{% block content %}
+  {% include "ui/_report_tabs.html" %}
+  <nav class="mb-3 flex gap-1 print:hidden" aria-label="Группировка">
+    {% for tab in by_tabs %}
+      <a href="?{{ tab.query }}" class="rounded-md px-3 py-1.5 text-sm no-underline {% if tab.active %}bg-teal-brand text-white{% else %}bg-slate-100 text-slate-700 hover:bg-slate-200{% endif %}">{{ tab.label }}</a>
+    {% endfor %}
+  </nav>
+  <form method="get" class="mb-4 flex flex-wrap items-end gap-2 print:hidden">
+    <input type="hidden" name="by" value="{{ by }}">
+    {% if months_mode %}<input type="hidden" name="months" value="1">{% endif %}
+    <label class="text-sm">С<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|date:'d/m/Y' }}" class="field-input w-36"></label>
+    <label class="text-sm">По<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|date:'d/m/Y' }}" class="field-input w-36"></label>
+    <label class="text-sm">Покупатель
+      <select name="customer" class="field-input w-56">
+        <option value="">Все</option>
+        {% for item in customers %}<option value="{{ item.pk }}" {% if item == customer %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="text-sm">Номенклатура
+      <select name="product" class="field-input w-56">
+        <option value="">Вся</option>
+        {% for item in products %}<option value="{{ item.pk }}" {% if item == product %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="text-sm">Склад
+      <select name="warehouse" class="field-input w-44">
+        <option value="">Все</option>
+        {% for item in warehouses %}<option value="{{ item.pk }}" {% if item == warehouse %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn-ghost">Показать</button>
+    {% if customer or product or warehouse %}<a href="?by={{ by }}&amp;date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}" class="btn-ghost">Сбросить</a>{% endif %}
+    <a href="?{{ months_query }}" class="btn-ghost {% if months_mode %}ring-2 ring-teal-brand{% endif %}">По месяцам</a>
+    {% include "ui/_report_actions.html" %}
+  </form>
+  <p class="mb-3 text-sm text-slate-600">
+    {{ date_from|date:"d/m/Y" }} — {{ date_to|date:"d/m/Y" }}{% if customer %} · {{ customer.name }}{% endif %}{% if product %} · {{ product.name }}{% endif %}{% if warehouse %} · склад {{ warehouse.name }}{% endif %}
+  </p>
+  <div class="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="card p-4"><span class="text-sm text-slate-500">Выручка</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ total.revenue|money }} сом</p></div>
+    <div class="card p-4"><span class="text-sm text-slate-500">Вес</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ total.tonnes|qty }} т</p></div>
+    {% if with_paid %}
+      <div class="card p-4"><span class="text-sm text-slate-500">Оплачено</span><p class="mt-1 text-xl font-semibold tabular-nums text-emerald-700">{{ total.paid|money }} сом</p></div>
+      <div class="card p-4"><span class="text-sm text-slate-500">Долг по этим продажам</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ total.debt|money }} сом</p></div>
+    {% endif %}
+  </div>
+  <div class="card overflow-x-auto">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>{% if by == "customers" %}Покупатель / товар{% else %}Товар / покупатель{% endif %}</th>
+          {% if months_mode %}
+            {% for name in months %}<th class="text-right">{{ name }}</th>{% endfor %}
+            <th class="text-right">Итого</th>
+          {% else %}
+            <th>Ед.</th>
+            <th class="text-right">Количество</th>
+            <th class="text-right">Вес, т</th>
+            <th class="text-right">Выручка</th>
+            <th class="text-right">Средняя цена</th>
+            {% if with_paid %}<th class="text-right">Оплачено</th><th class="text-right">Долг</th>{% endif %}
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr class="bg-slate-50 font-semibold">
+            <td><a class="underline decoration-slate-300" href="{{ row.url }}">{{ row.label }}</a></td>
+            {% if months_mode %}
+              {% for value in row.month_values %}<td class="text-right tabular-nums">{% if value %}{{ value|money }}{% endif %}</td>{% endfor %}
+              <td class="text-right tabular-nums">{{ row.revenue|money }}</td>
+            {% else %}
+              <td>{% if row.unit %}{{ row.unit|unit }}{% endif %}</td>
+              <td class="text-right tabular-nums">{% if row.unit %}{{ row.quantity|qty }}{% endif %}</td>
+              <td class="text-right tabular-nums">{{ row.tonnes|qty }}</td>
+              <td class="text-right tabular-nums">{{ row.revenue|money }}</td>
+              <td class="text-right tabular-nums">{% if row.price %}{{ row.price|money }}{% endif %}</td>
+              {% if with_paid %}
+                <td class="text-right tabular-nums">{{ row.paid|money }}</td>
+                <td class="text-right tabular-nums {% if row.debt %}text-amber-800{% endif %}">{% if row.debt %}{{ row.debt|money }}{% endif %}</td>
+              {% endif %}
+            {% endif %}
+          </tr>
+          {% for child in row.children %}
+            <tr>
+              <td class="pl-8"><a class="underline decoration-slate-300" href="{{ child.url }}">{{ child.label }}</a></td>
+              {% if months_mode %}
+                {% for value in child.month_values %}<td class="text-right tabular-nums">{% if value %}{{ value|money }}{% endif %}</td>{% endfor %}
+                <td class="text-right tabular-nums">{{ child.revenue|money }}</td>
+              {% else %}
+                <td>{{ child.unit|unit }}</td>
+                <td class="text-right tabular-nums">{{ child.quantity|qty }}</td>
+                <td class="text-right tabular-nums">{{ child.tonnes|qty }}</td>
+                <td class="text-right tabular-nums">{{ child.revenue|money }}</td>
+                <td class="text-right tabular-nums">{% if child.price %}{{ child.price|money }}{% endif %}</td>
+                {% if with_paid %}<td></td><td></td>{% endif %}
+              {% endif %}
+            </tr>
+          {% endfor %}
+        {% empty %}
+          <tr><td colspan="9" class="px-3 py-10 text-center text-slate-500">За период продаж нет.</td></tr>
+        {% endfor %}
+      </tbody>
+      {% if rows %}
+        <tfoot>
+          <tr class="border-t-2 border-slate-300 bg-slate-100 font-semibold">
+            <td>Итого</td>
+            {% if months_mode %}
+              {% for value in total.month_values %}<td class="text-right tabular-nums">{% if value %}{{ value|money }}{% endif %}</td>{% endfor %}
+              <td class="text-right tabular-nums">{{ total.revenue|money }}</td>
+            {% else %}
+              <td></td>
+              <td></td>
+              <td class="text-right tabular-nums">{{ total.tonnes|qty }}</td>
+              <td class="text-right tabular-nums">{{ total.revenue|money }}</td>
+              <td></td>
+              {% if with_paid %}
+                <td class="text-right tabular-nums">{{ total.paid|money }}</td>
+                <td class="text-right tabular-nums">{{ total.debt|money }}</td>
+              {% endif %}
+            {% endif %}
+          </tr>
+        </tfoot>
+      {% endif %}
+    </table>
+  </div>
+  <p class="mt-4 max-w-3xl text-sm text-slate-600">
+    Отменённые продажи не показаны. Средняя цена — выручка на единицу товара.
+    {% if with_paid %}«Оплачено» — сколько из этих продаж закрыто деньгами и авансами по {{ date_to|date:"d/m/Y" }}.{% else %}Оплата видна только по покупателям без выбора товара и склада: деньги приходят за всю накладную.{% endif %}
+  </p>
+{% endblock %}

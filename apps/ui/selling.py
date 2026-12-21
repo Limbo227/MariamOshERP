@@ -4,7 +4,8 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.db.models import Prefetch, Q, Sum
+from django.db.models import DecimalField, F, OuterRef, Prefetch, Q, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -23,6 +24,7 @@ from apps.sales.services import (
     sell_and_ship,
     update_sale,
 )
+from apps.ui import related
 from apps.ui.fields import parse_day
 from apps.ui.formatting import format_money, format_qty
 from apps.ui.http import erp_page, error_text, pager
@@ -108,29 +110,61 @@ def sale_figures(sale):
     return {"lines": shown, "total": total, "paid": paid, "credit": total - paid, "sacks": sacks, "weight": weight}
 
 
+# The sale list's filter by money: paid in full in the sale itself, or left (in part) as a debt.
+PAID_FILTERS = {"sale": "Оплачено при продаже", "credit": "В долг"}
+
+
+def _with_sums(sales):
+    """Each sale with its sum and with what was paid in the sale itself (a cancelled payment is not)."""
+    money = DecimalField(max_digits=18, decimal_places=2)
+    zero = Value(Decimal("0"), output_field=money)
+    total = SaleLine.objects.filter(sale=OuterRef("pk")).order_by().values("sale").annotate(s=Sum("amount")).values("s")
+    paid = (
+        MoneyDocument.objects.filter(sale=OuterRef("pk"), document__reversal__isnull=True)
+        .order_by()
+        .values("sale")
+        .annotate(s=Sum("amount"))
+        .values("s")
+    )
+    return sales.annotate(
+        sum_total=Coalesce(Subquery(total, output_field=money), zero),
+        sum_paid=Coalesce(Subquery(paid, output_field=money), zero),
+    )
+
+
 @erp_page
 def sale_list(request):
-    day = request.GET.get("day") or ""
     customer_id = request.GET.get("customer") or ""
+    product_id = request.GET.get("product") or ""
+    paid_filter = request.GET.get("paid") if request.GET.get("paid") in PAID_FILTERS else ""
+    # A period; an old link with one day opens that day.
+    day = parse_day(request.GET.get("day") or "")
+    date_from = parse_day(request.GET.get("date_from") or "") or day
+    date_to = parse_day(request.GET.get("date_to") or "") or day
+    if date_from and date_to and date_to < date_from:
+        date_from, date_to = date_to, date_from
+    sales = _with_sums(Sale.objects.all())
+    if date_from:
+        sales = sales.filter(document__effective_date__gte=date_from)
+    if date_to:
+        sales = sales.filter(document__effective_date__lte=date_to)
+    if customer_id.isdigit():
+        sales = sales.filter(customer_id=customer_id)
+    if product_id.isdigit():
+        sales = sales.filter(pk__in=SaleLine.objects.filter(product_id=product_id).values("sale_id"))
+    if paid_filter:
+        sales = sales.filter(document__reversal__isnull=True)
+        sales = sales.filter(sum_paid__gte=F("sum_total")) if paid_filter == "sale" else sales.filter(sum_paid__lt=F("sum_total"))
+    # The cards count every sale of the filter, not only this page. A cancelled sale is not counted.
+    sums = sales.filter(document__reversal__isnull=True).aggregate(total=Sum("sum_total"), paid=Sum("sum_paid"))
+    totals = {"total": sums["total"] or Decimal("0"), "paid": sums["paid"] or Decimal("0")}
+    totals["credit"] = totals["total"] - totals["paid"]
     sales = (
-        Sale.objects.select_related("document", "document__reversal", "customer")
+        sales.select_related("document", "document__reversal", "customer")
         .prefetch_related(Prefetch("lines", queryset=SaleLine.objects.select_related("product")))
         .order_by("-document__effective_date", "-pk")
     )
-    if day:
-        if parse_day(day) is not None:
-            sales = sales.filter(document__effective_date=parse_day(day))
-        else:
-            day = ""
-    if customer_id.isdigit():
-        sales = sales.filter(customer_id=customer_id)
     page, query = pager(request, sales, per_page=30)
-    paid = {
-        row["sale_id"]: row["paid"]
-        for row in MoneyDocument.objects.filter(sale__in=list(page), document__reversal__isnull=True)
-        .values("sale_id")
-        .annotate(paid=Sum("amount"))
-    }
     methods = {}
     for sale_id, method in MoneyDocument.objects.filter(sale__in=list(page), document__reversal__isnull=True).values_list(
         "sale_id", "payment_method"
@@ -144,28 +178,19 @@ def sale_list(request):
         )
     )
     rows = []
-    totals = {"total": Decimal("0"), "paid": Decimal("0"), "credit": Decimal("0")}
     for sale in page:
-        total = sum((line.amount for line in sale.lines.all()), Decimal("0"))
-        got = paid.get(sale.pk, Decimal("0"))
-        cancelled = hasattr(sale.document, "reversal")
         rows.append(
             {
                 "sale": sale,
-                "total": total,
-                "paid": got,
-                "credit": total - got,
-                "cancelled": cancelled,
+                "total": sale.sum_total,
+                "paid": sale.sum_paid,
+                "credit": sale.sum_total - sale.sum_paid,
+                "cancelled": hasattr(sale.document, "reversal"),
                 "shipped": sale.pk in shipped,
                 "method": ", ".join(sorted(label for label in methods.get(sale.pk, ()) if label)),
                 "products": ", ".join(line.product.name for line in sale.lines.all()),
             }
         )
-        if not cancelled:
-            totals["total"] += total
-            totals["paid"] += got
-            totals["credit"] += total - got
-    customers = Party.objects.filter(is_customer=True, active=True).order_by("name")
     return render(
         request,
         "ui/sale_list.html",
@@ -174,9 +199,15 @@ def sale_list(request):
             "page": page,
             "query": query,
             "totals": totals,
-            "day": day,
+            "date_from": date_from,
+            "date_to": date_to,
             "customer_id": customer_id,
-            "customers": customers,
+            "product_id": product_id,
+            "paid": paid_filter,
+            "paid_filters": PAID_FILTERS.items(),
+            "filtered": bool(date_from or date_to or customer_id or product_id or paid_filter),
+            "customers": Party.objects.filter(is_customer=True, active=True).order_by("name"),
+            "products": Product.objects.filter(sale_lines__isnull=False).distinct().order_by("name"),
         },
     )
 
@@ -343,6 +374,7 @@ def _sale_page(request, sale=None):
                 "locked": locked,
                 "doc_menu": [] if locked else _sale_menu(sale),
                 "print_url": reverse("sale_print", args=[sale.pk]),
+                "related_url": reverse("sale_related", args=[sale.pk]),
             }
         )
     return render(request, "ui/sale_form.html", context)
@@ -358,6 +390,19 @@ def sale_detail(request, pk):
     """The sale opened from the journal: the same form it was made in."""
     sale = get_object_or_404(Sale.objects.select_related("document", "customer"), pk=pk)
     return _sale_page(request, sale)
+
+
+@erp_page
+def sale_related(request, pk):
+    """«Связанные документы» of a sale: shipments, the money taken with it, what closed its debt."""
+    sale = get_object_or_404(Sale.objects.select_related("document", "customer"), pk=pk)
+    return related.related_page(
+        request,
+        sale.document,
+        f"Продажа {sale.document.number}",
+        reverse("sale_detail", args=[sale.pk]),
+        related.sale_documents(sale),
+    )
 
 
 @erp_page

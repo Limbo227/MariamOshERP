@@ -22,7 +22,7 @@ from apps.finance.models import (
     MoneyMove,
     OpenItem,
 )
-from apps.finance.queries import item_remaining, party_amount
+from apps.finance.queries import item_remaining, party_position
 from apps.finance.services import recognize_accountable, record_money
 from apps.finance.statements import (
     choices_for,
@@ -334,8 +334,9 @@ def customer_debts(request):
     month_start = timezone.localdate().replace(day=1)
     rows = []
     for party in Party.objects.filter(is_customer=True, active=True).order_by("name"):
-        debt = party_amount(party, "receivable", "they_owe", Currency.KGS)
-        advance = party_amount(party, "receivable", "we_owe", Currency.KGS)
+        lane = party_position(party)["receivable"].get(Currency.KGS, {})
+        debt = lane.get("they_owe", Decimal("0"))
+        advance = lane.get("we_owe", Decimal("0"))
         sales = Sale.objects.filter(customer=party, document__reversal__isnull=True)
         last_sale = sales.aggregate(last=Max("document__effective_date"))["last"]
         month = (

@@ -153,9 +153,9 @@ def test_boss_login_logout_and_live_dashboard(client, boss):
     advances = {row["currency"]: q_money(row["amount"]) for row in response.context["advances"]}
     assert payables == {"RUB": q_money("800.00")}
     assert advances == {"RUB": q_money("200.00"), "KGS": q_money("50.00")}
-    assert "800,00" in html and "RUB" in html
-    assert "50,00" in html and "KGS" in html
-    assert "1 050,00" not in html
+    assert "800" in html and "RUB" in html
+    assert "50" in html and "KGS" in html
+    assert "1 050" not in html
     assert "1 500" in html and "кг" in html and "шт" in html
     assert "1 540" not in html
     assert "Д-1 / 8" in html

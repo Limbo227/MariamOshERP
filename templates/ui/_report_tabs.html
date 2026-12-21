@@ -1,6 +1,9 @@
 {% load ui_format %}
 <nav class="mb-4 flex gap-1 overflow-x-auto border-b border-line print:hidden" aria-label="Отчёты">
-  {% if can.report_cashflow %}<a class="{% tab_class request 'report_cashflow' %}" href="{% url 'report_cashflow' %}">Движение денег</a>{% endif %}
+  {% if can.report_cashflow %}<a class="{% tab_class request 'report_cashflow' %}" href="{% url 'report_cashflow' %}">Денежный поток</a>{% endif %}
+  {% if can.report_sales %}<a class="{% tab_class request 'report_sales' %}" href="{% url 'report_sales' %}">Продажи</a>{% endif %}
+  {% if can.report_debtors %}<a class="{% tab_class request 'report_debtors' 'report_debtor' %}" href="{% url 'report_debtors' %}">Дебиторы</a>{% endif %}
+  {% if can.report_stock %}<a class="{% tab_class request 'report_stock' %}" href="{% url 'report_stock' %}">Движение запасов</a>{% endif %}
   {% if can.report_money %}<a class="{% tab_class request 'report_money' %}" href="{% url 'report_money' %}">Остатки денег</a>{% endif %}
   {% if can.report_procurement %}<a class="{% tab_class request 'report_procurement' %}" href="{% url 'report_procurement' %}">Закупки</a>{% endif %}
   {% if can.report_shipments %}<a class="{% tab_class request 'report_shipments' %}" href="{% url 'report_shipments' %}">Поставки</a>{% endif %}
