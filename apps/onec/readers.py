@@ -848,7 +848,8 @@ class Arrival:
     product: str  # the heading of its table: «ПШЕНИЦА», «ОТРУБИ»
     lot: str
     shipper: str
-    contract: str
+    contract: str  # as the station sheet has it
+    station: str  # the station the wagons were sent from
     sent: date | None
     arrived: date | None  # the last day named in «Дата прибытия»
     arrived_text: str
@@ -878,20 +879,38 @@ def _arrival_day(value):
     return date(year, int(mm), int(dd)), text
 
 
-def _lot_senders(book):
-    """{lot: shipper} from the first sheet of the summary, where lots stand under «Отправитель: …»."""
-    senders = {}
+@dataclass
+class Lot:
+    """A lot as the first sheet of the summary has it: under «Отправитель: …», with its station and contract."""
+
+    shipper: str
+    station: str
+    contract: str  # «111, СПЕЦ.5 от 17.09.2025», «38 от 15.04.2026»
+
+
+def summary_lots(path):
+    """{lot: Lot} of the first sheet of the summary of contracts."""
+    book = _workbook(path)
+    lots = _lot_info(book)
+    book.close()
+    return lots
+
+
+def _lot_info(book):
+    lots = {}
     sender = ""
     for row in book[book.sheetnames[0]].iter_rows(values_only=True):
-        first = clean_name(str(row[0])) if row[0] is not None else ""
+        cells = list(row) + [None] * 4
+        first = clean_name(str(cells[0])) if cells[0] is not None else ""
         match = SENDER.match(first)
         if match:
             sender = match.group(1).replace('"', "").replace("ООО ", "").replace("ТОО ", "").strip()
             continue
-        lot = row[1] if len(row) > 1 else None
+        lot = cells[1]
         if sender and lot not in (None, "") and str(lot).strip() not in ("пар-тия", "партия"):
-            senders.setdefault(clean_name(str(lot)), sender)
-    return senders
+            contract = clean_name(str(cells[3])) if isinstance(cells[3], str) else ""
+            lots.setdefault(clean_name(str(lot)), Lot(sender, first, contract))
+    return lots
 
 
 def arrivals(path, sheet_name, products):
@@ -908,11 +927,11 @@ def arrivals(path, sheet_name, products):
     book = _workbook(path)
     if sheet_name not in book.sheetnames:
         raise ReportError(f"В своде {Path(path).name} нет листа «{sheet_name}».")
-    senders = _lot_senders(book)
+    lots = _lot_info(book)
     rows = list(book[sheet_name].iter_rows(values_only=True))
     book.close()
     result = []
-    product = lot = shipper = contract = None
+    product = lot = shipper = contract = station = None
     for index, row in enumerate(rows, start=1):
         cells = list(row) + [None] * 14
         heading = clean_name(str(cells[1])).upper() if isinstance(cells[1], str) else ""
@@ -924,8 +943,12 @@ def arrivals(path, sheet_name, products):
             continue
         if cells[0] not in (None, ""):
             lot = clean_name(str(cells[0]))
-            shipper = clean_name(str(cells[1])) if isinstance(cells[1], str) and cells[1].strip() else senders.get(lot, "")
+            known = lots.get(lot)
+            shipper = clean_name(str(cells[1])) if isinstance(cells[1], str) and cells[1].strip() else (known.shipper if known else "")
             contract = next((clean_name(str(value)) for value in cells[9:14] if isinstance(value, str) and value.strip()), "")
+            station = clean_name(str(cells[2])) if isinstance(cells[2], str) and cells[2].strip() else (known.station if known else "")
+        elif isinstance(cells[2], str) and cells[2].strip():
+            station = clean_name(cells[2])
         figures = cells[6:9]
         if lot is None or not all(isinstance(value, (int, float)) for value in figures):
             continue
@@ -944,6 +967,7 @@ def arrivals(path, sheet_name, products):
                 lot=lot,
                 shipper=shipper,
                 contract=contract,
+                station=station,
                 sent=_cell_date(cells[3]),
                 arrived=arrived,
                 arrived_text=text,
