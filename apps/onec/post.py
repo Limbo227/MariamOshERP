@@ -8,10 +8,17 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
 
 from apps.onec import readers
-from apps.onec.loader import BANK, CASH, OTHER_OUT_PARTY, month_end, product_category, product_unit
+from apps.onec.loader import (
+    BANK,
+    CASH,
+    OTHER_OUT_PARTY,
+    month_end,
+    product_category,
+    product_unit,
+    sale_note,
+)
 from apps.onec.rules import OPERATIONS, our_name
 
 ZERO = Decimal("0")
@@ -48,7 +55,7 @@ class Loader:
         self.actor = actor
         self.log = log
         self.problems = list(plan.problems)
-        self.sales_of_day = {}
+        self.sale_of_invoice = {}  # invoice line → the sale it became
         self.posted = defaultdict(int)
 
     # ---------- setup ----------
@@ -126,6 +133,10 @@ class Loader:
         for name, (opening, _inc, _dec, _close) in plan.debtors.items():
             if opening:
                 debts[our_name(plan.names, name)] += opening
+        for name, row in plan.others.items():
+            # Other settlements of 1C (a company of the group buying and selling goods with us): as a customer.
+            if row.opening:
+                debts[our_name(plan.names, name)] += row.opening
         parties = []
         for name, amount in sorted(debts.items()):
             side = OpenItem.Side.THEY_OWE if amount > 0 else OpenItem.Side.WE_OWE
@@ -136,7 +147,7 @@ class Loader:
             stock=stock,
             money=money,
             parties=parties,
-            note="Начальные остатки на 01.01 по 1С: касса, долги покупателей, склад",
+            note="Начальные остатки на 01.01 по 1С: касса, долги покупателей и прочие расчёты, склад",
             actor=self.actor,
         )
         self.posted["Начальные остатки"] += 1
@@ -154,12 +165,65 @@ class Loader:
                 for name, quantity in sorted(rows.items())
             ],
             note=(
-                f"Приход товара за {readers.MONTHS[month - 1].lower()} по 1С (покупка, возврат, перемещение): "
-                "приходных накладных пока нет, приход взят из «Движения запасов» минус выпуск"
+                f"Приход товара за {readers.MONTHS[month - 1].lower()} по 1С без приходной накладной (возврат, "
+                "перемещение, «Сборка»): приход «Движения запасов» минус выпуск и приходные накладные"
             ),
             actor=self.actor,
         )
         self.posted["Приход товара за месяц"] += 1
+
+    def purchases(self, month):
+        """The goods that came in that month: a purchase with its receipt (a debt to the supplier), or goods only."""
+        from apps.core.services import record_opening
+        from apps.inventory.services import record_receipt
+        from apps.procurement.services import record_purchase
+
+        for purchase in self.plan.purchases:
+            if purchase.date.month != month:
+                continue
+            if not purchase.priced:
+                record_opening(
+                    effective_date=purchase.date,
+                    stock=[
+                        {"product": self.products[name], "location": self.place(name)[1], "quantity": quantity}
+                        for name, quantity, _price in purchase.lines
+                    ],
+                    note=purchase.note,
+                    actor=self.actor,
+                )
+                self.posted["Приход товара без цены"] += 1
+                continue
+            supplier = self.parties[purchase.supplier]
+            try:
+                order = record_purchase(
+                    supplier=supplier,
+                    effective_date=purchase.date,
+                    lines=[
+                        {"product": self.products[name], "quantity": quantity, "price": price, "bags": None}
+                        for name, quantity, price in purchase.lines
+                    ],
+                    note=purchase.note,
+                    actor=self.actor,
+                    currency=purchase.currency,
+                )
+                by_place = defaultdict(list)
+                for line in order.lines.select_related("product").order_by("pk"):
+                    warehouse, location = self.place(line.product.name)
+                    by_place[warehouse].append(
+                        {"product": line.product, "location": location, "quantity": line.quantity, "purchase_line": line}
+                    )
+                for warehouse, rows in by_place.items():
+                    record_receipt(
+                        supplier=supplier,
+                        warehouse=warehouse,
+                        effective_date=purchase.date,
+                        lines=rows,
+                        note=f"Приёмка по закупке {order.document.number}. {purchase.note}",
+                        actor=self.actor,
+                    )
+            except ValidationError as error:
+                raise LoadError(f"{purchase.date:%d.%m.%Y} {purchase.supplier}: {error} ({purchase.note[:80]}…)") from error
+            self.posted["Закупка и приёмка"] += 1
 
     def production(self, month):
         from apps.production.services import record_production
@@ -186,6 +250,7 @@ class Loader:
             self.posted["Выпуск"] += 1
 
     def sales(self, day):
+        """Every invoice of the day as a sale with its goods from «Продажи», shipped the same day."""
         from apps.sales.services import record_sale
 
         for invoice in sorted((i for i in self.plan.invoices if i.date == day), key=lambda i: i.line):
@@ -201,14 +266,20 @@ class Loader:
                     {"product": self.products[name], "quantity": quantity, "price": price, "bags": None}
                     for name, quantity, price, _amount in lines
                 ],
-                note=f"1С: расходная накладная (строка {invoice.line})"
-                + (f", оплачено {invoice.paid_percent}%" if invoice.paid_percent is not None else ""),
+                note=sale_note(
+                    invoice,
+                    self.plan.uneven.get(invoice.line, ()),
+                    self.plan.averaged.get(invoice.line, ()),
+                    paid=self.plan.paid_at_sale.get(invoice.line, Decimal("0")),
+                    later=self.plan.paid_later.get(invoice.line),
+                ),
                 actor=self.actor,
+                paid_now=self.plan.paid_at_sale.get(invoice.line),
             )
             total = sum((line.amount for line in sale.lines.all()), ZERO)
             if total != invoice.amount:
                 raise LoadError(f"Продажа {sale.document.number}: сумма {total}, в 1С {invoice.amount}.")
-            self.sales_of_day.setdefault((customer.pk, day), sale)
+            self.sale_of_invoice[invoice.line] = sale
             self.posted["Продажа"] += 1
             self._ship(sale, customer, day)
 
@@ -259,14 +330,12 @@ class Loader:
                 kwargs["party"] = self.parties[item.party]
             if item.article:
                 kwargs["expense_category"] = self.articles[item.article]
-            if item.operation == "income":
-                kwargs["counterparty"] = item.decision.row.party or ""
+            if item.counterparty:
+                kwargs["counterparty"] = item.counterparty
             if item.operation == "receive-customer":
                 kwargs["payment_method"] = "QR" if item.account == BANK else ""
-                if item.sale_link:
-                    sale = self.sales_of_day.get((kwargs["party"].pk, day))
-                    if sale is not None:
-                        kwargs["sale"] = sale
+                if item.sale_line is not None:
+                    kwargs["sale"] = self.sale_of_invoice[item.sale_line]
             try:
                 record_money(**kwargs)
             except ValidationError as error:
@@ -323,6 +392,7 @@ class Loader:
             for month in range(1, plan.until.month + 1):
                 self.log(f"{readers.MONTHS[month - 1]}…")
                 self.goods_in(month)
+                self.purchases(month)
                 self.production(month)
                 first = date(plan.year, month, 1)
                 last = month_end(plan.year, month, plan.until)
@@ -335,95 +405,3 @@ class Loader:
             for account in self.accounts.values():
                 MoneyAccount.objects.filter(pk=account.pk).update(overdraft_limit=0)
         return self.posted
-
-
-# ---------- the check against 1C ----------
-
-
-def reconcile(plan):
-    """Lines of the check: cash, customers and stock at the end, as in 1C and as in the program."""
-    from apps.core.models import Party
-    from apps.finance.models import MoneyAccount, MoneyMove
-    from apps.finance.queries import party_position
-    from apps.inventory.models import Product, StockMove
-
-    out = []
-    cash = MoneyAccount.objects.get(name="Основная касса")
-    bank = MoneyAccount.objects.get(name="Мбанк, сом")
-
-    def money_at(account, when):
-        return MoneyMove.objects.filter(account=account, effective_date__lte=when).aggregate(t=Sum("amount_delta"))["t"] or ZERO
-
-    out.append("## Касса")
-    expected = plan.cash_opening
-    by_day = defaultdict(lambda: ZERO)
-    for decision in plan.decisions:
-        row = decision.row
-        if row.source == "приход":
-            by_day[row.date] += row.amount
-        elif row.source == "расход":
-            by_day[row.date] -= row.amount
-    ok = True
-    for month in range(1, plan.until.month + 1):
-        last = month_end(plan.year, month, plan.until)
-        expected_month = expected + sum((v for d, v in by_day.items() if d <= last), ZERO)
-        ours = money_at(cash, last)
-        mark = "сходится" if ours == expected_month else f"РАЗНИЦА {ours - expected_month:,.2f}"
-        ok = ok and ours == expected_month
-        out.append(f"- {last:%d.%m.%Y}: 1С {expected_month:,.2f}, у нас {ours:,.2f} — {mark}")
-    if plan.cash_closing is not None:
-        out.append(f"- Денежный поток 1С на {plan.until:%d.%m.%Y}: {plan.cash_closing:,.2f}")
-    out.append(f"\nБанк «{bank.name}» на {plan.until:%d.%m.%Y}: {money_at(bank, plan.until):,.2f} "
-               "(только взносы, QR и прочие поступления; списаний со счёта в файлах нет)")
-
-    out.append("\n## Долги покупателей на конец")
-    expected_debt = defaultdict(lambda: ZERO)
-    for name, (_o, _i, _d, closing) in plan.debtors.items():
-        expected_debt[our_name(plan.names, name)] += closing
-    names = set(expected_debt) | {p.name for p in Party.objects.filter(is_customer=True)}
-    differences = 0
-    total_ours = total_1c = ZERO
-    for name in sorted(names):
-        party = Party.objects.filter(name=name).first()
-        lane = party_position(party)["receivable"].get("KGS", {}) if party else {}
-        ours = lane.get("they_owe", ZERO) - lane.get("we_owe", ZERO)
-        theirs = expected_debt.get(name, ZERO)
-        total_ours += ours
-        total_1c += theirs
-        if ours != theirs:
-            differences += 1
-            out.append(f"- {name}: 1С {theirs:,.2f}, у нас {ours:,.2f}, разница {ours - theirs:,.2f}")
-    out.append(f"- Итого: 1С {total_1c:,.2f}, у нас {total_ours:,.2f}. Покупателей с разницей: {differences}.")
-
-    out.append("\n## Склад на конец месяца")
-    stock_diff = 0
-    for month in range(1, plan.until.month + 1):
-        last = month_end(plan.year, month, plan.until)
-        rows = {row.product: row for row in plan.stock_months.get(month, [])}
-        for name in sorted(plan.scope):
-            product = Product.objects.get(name=name)
-            ours = StockMove.objects.filter(product=product, effective_date__lte=last).aggregate(t=Sum("qty_delta"))["t"] or ZERO
-            theirs = rows[name].closing if name in rows else ZERO
-            if ours != theirs:
-                stock_diff += 1
-                out.append(f"- {last:%d.%m}: {name}: 1С {theirs:,}, у нас {ours:,}")
-    if not stock_diff:
-        out.append("- Все товары на конец каждого месяца совпадают с «Движением запасов».")
-
-    out.append("\n## Расчёты с предприятиями группы на конец (+ нам должны, − мы должны)")
-    for party in Party.objects.filter(is_group=True).order_by("name"):
-        lane = party_position(party)["group"].get("KGS", {})
-        out.append(f"- {party.name}: {lane.get('they_owe', ZERO) - lane.get('we_owe', ZERO):,.2f}")
-    loans = [p for p in Party.objects.all() if party_position(p)["loan"]]
-    if loans:
-        out.append("\n## Займы на конец")
-        for party in loans:
-            lane = party_position(party)["loan"].get("KGS", {})
-            out.append(f"- {party.name}: должен {lane.get('they_owe', ZERO) - lane.get('we_owe', ZERO):,.2f}")
-    suppliers = [p for p in Party.objects.filter(is_supplier=True) if party_position(p)["payable"]]
-    if suppliers:
-        out.append("\n## Поставщики на конец (приходных накладных ещё нет, поэтому видны только оплаты: аванс)")
-        for party in suppliers:
-            lane = party_position(party)["payable"].get("KGS", {})
-            out.append(f"- {party.name}: аванс {lane.get('they_owe', ZERO):,.2f}")
-    return "\n".join(out).replace(",", " ")

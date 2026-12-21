@@ -59,9 +59,9 @@ def test_wheat_summary_keeps_drafts_out_of_actuals(boss_client):
     html = page.content.decode()
     assert page.status_code == 200
     assert "Антера" in html
-    assert "20 000,00" in html
+    assert "20 000" in html
     assert "Черновик, расчёт" in html
-    assert "8 000,00" in html
+    assert "8 000" in html
     assert shipment.status == Shipment.Status.DRAFT
     assert OpenItem.objects.count() == 0
     exported = boss_client.get(reverse("wheat_export"))

@@ -257,7 +257,10 @@ def _settle_on(document, party, *, allocations, fifo, currency=None, allow_empty
         )
 
 
-def auto_allocate(payment_item, document):
+def auto_allocate(payment_item, document, limit=None):
+    """Close the oldest open items on the other side with this one. `limit`: close at most this much
+    (a sale leaves room for the money taken with it)."""
+    left = limit
     opposite = OpenItem.Side.WE_OWE if payment_item.side == OpenItem.Side.THEY_OWE else OpenItem.Side.THEY_OWE
     targets = OpenItem.objects.filter(
         party=payment_item.party,
@@ -266,13 +269,35 @@ def auto_allocate(payment_item, document):
         currency=payment_item.currency,
     )
     for target in targets.order_by("effective_date", "pk"):
+        if left is not None and left <= 0:
+            break
         take = min(item_remaining(payment_item), item_remaining(target))
+        if left is not None:
+            take = min(take, left)
         if take <= 0:
             continue
         if payment_item.side == OpenItem.Side.THEY_OWE:
             allocate_pair(target, payment_item, take, document)
         else:
             allocate_pair(payment_item, target, take, document)
+        if left is not None:
+            left -= take
+
+
+def _close_own_sale(payment_item, sale, document):
+    """Money taken with a sale closes that sale first, not the customer's oldest debt."""
+    target = OpenItem.objects.filter(
+        document=sale.document,
+        party=payment_item.party,
+        lane=OpenItem.Lane.RECEIVABLE,
+        side=OpenItem.Side.THEY_OWE,
+        currency=payment_item.currency,
+    ).first()
+    if target is None:
+        return
+    take = min(item_remaining(payment_item), item_remaining(target))
+    if take > 0:
+        allocate_pair(payment_item, target, take, document)
 
 
 def _expense_link(order, shipment):
@@ -337,7 +362,7 @@ def _check_parties(effect, party, expense_category):
 
 
 def _post_effect(document, *, operation, account, party, amount, counter_account=None, destination_amount=None,
-                 allocations=None, fifo=None):
+                 allocations=None, fifo=None, sale=None):
     """Money moves and debts of one money document. ``account`` and ``counter_account`` are locked rows."""
     Effect = CashOperation.Effect
     effect = operation.effect
@@ -359,6 +384,9 @@ def _post_effect(document, *, operation, account, party, amount, counter_account
         item = add_open_item(
             document, party, OpenItem.Side.WE_OWE, OpenItem.Lane.RECEIVABLE, amount, operation.name, currency=currency
         )
+        if sale is not None:
+            _close_own_sale(item, sale, document)
+        # The rest pays the oldest debt; what is still left stays as an advance.
         auto_allocate(item, document)
     elif effect == Effect.ACCOUNTABLE:
         add_open_item(document, party, OpenItem.Side.THEY_OWE, OpenItem.Lane.ACCOUNTABLE, amount, operation.name, currency=currency)
@@ -509,6 +537,7 @@ def record_money(
         destination_amount=destination_amount if exchange else None,
         allocations=allocations,
         fifo=fifo,
+        sale=sale,
     )
     post_document(
         document,
@@ -695,6 +724,7 @@ def repost_money_document(money, *, actor=None, allocations=None, fifo=False, cu
         destination_amount=money.destination_amount if exchange else None,
         allocations=allocations,
         fifo=fifo,
+        sale=money.sale,
     )
     if actor is not None and document.actor_id is None:
         document.actor = actor
@@ -819,7 +849,8 @@ def update_money(
     """Change a posted money document and post it again under the same number.
 
     Same checks as a new document. A supplier payment closes debts again: the named
-    orders, otherwise the oldest first. A customer payment closes the oldest sales first.
+    orders, otherwise the oldest first. A customer payment closes its own sale first (when it was
+    taken with one), then the oldest sales.
     """
     from apps.core.posting import unpost_document
 

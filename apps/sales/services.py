@@ -11,8 +11,17 @@ from apps.finance.services import add_open_item, auto_allocate
 from apps.sales.models import Sale, SaleLine
 
 
+def _left_for_advances(total, paid_now):
+    """What of a sale an advance may close: all of it, or what the money taken with it does not."""
+    if not paid_now:
+        return None
+    return max(total - Decimal(paid_now), Decimal("0"))
+
+
 @transaction.atomic
-def record_sale(*, customer, effective_date, lines, note="", actor=None, driver="", vehicle=""):
+def record_sale(*, customer, effective_date, lines, note="", actor=None, driver="", vehicle="", paid_now=None):
+    """A sale and the customer's debt for it. `paid_now`: money that comes with the sale and closes it
+    right after; an earlier advance closes only the rest."""
     require_active(customer)
     Party.objects.select_for_update().get(pk=customer.pk)
     prepared = commercial_lines(lines)
@@ -30,9 +39,9 @@ def record_sale(*, customer, effective_date, lines, note="", actor=None, driver=
     debt = add_open_item(
         document, customer, OpenItem.Side.THEY_OWE, OpenItem.Lane.RECEIVABLE, total, f"Продажа {document.number}"
     )
-    # Money the customer paid ahead (an advance) closes this sale first, oldest advance first,
-    # the same as when a sale is changed. Without it the customer shows a debt and an advance at once.
-    auto_allocate(debt, document)
+    # Money the customer paid ahead (an advance) closes this sale, oldest advance first, the same as
+    # when a sale is changed. Without it the customer shows a debt and an advance at once.
+    auto_allocate(debt, document, limit=_left_for_advances(total, paid_now))
     post_document(
         document,
         snapshot={
@@ -192,6 +201,7 @@ def sell_and_ship(
         actor=actor,
         driver=driver,
         vehicle=vehicle,
+        paid_now=paid,
     )
     _ship_and_take_money(
         sale,
@@ -288,8 +298,9 @@ def update_sale(
     debt = add_open_item(
         document, customer, OpenItem.Side.THEY_OWE, OpenItem.Lane.RECEIVABLE, total, f"Продажа {document.number}"
     )
-    # Money the customer already paid on top (an advance) closes this sale again, oldest first.
-    auto_allocate(debt, document)
+    # Money the customer already paid on top (an advance) closes this sale again, oldest first;
+    # the money taken with the sale (written again below) closes its own part.
+    auto_allocate(debt, document, limit=_left_for_advances(total, paid))
     post_document(
         document,
         snapshot={

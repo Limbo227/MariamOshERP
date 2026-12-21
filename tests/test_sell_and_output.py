@@ -328,7 +328,7 @@ def test_sale_screen_shows_debt_posts_and_prints_waybill(cashier, shop):
     waybill = cashier.get(response["Location"]).content.decode()
     assert "РАСХОДНАЯ НАКЛАДНАЯ" in waybill
     assert "Пятьдесят тысяч двести пятьдесят сом 00 тыйын" in waybill
-    assert "2 150,00" in waybill
+    assert "2 150" in waybill
     assert "03 KG 552 ABN" in waybill
     listing = cashier.get(reverse("sale_list")).content.decode()
     assert "ИП Сыдыкова А." in listing

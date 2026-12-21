@@ -3,11 +3,14 @@
 The decisions live in two files next to the 1C reports, not in the code: they name people.
 
 правила-1с.csv — rules, first match wins:
-    №;Где;Операция 1С;Статья 1С;От кого 1С;Комментарий содержит;Дата;Сумма;Наша операция;Статья;Контрагент;Проверить;Пояснение
+    №;Где;Операция 1С;Статья 1С;От кого 1С;Комментарий содержит;Дата;Сумма;Наша операция;Статья;Контрагент;Проверить;Пояснение;В документ
     «Где» is приход, расход or банк. Empty cells match anything. «Комментарий содержит» takes
     several words separated by «|». «Наша операция» is the code of a cash operation
     (apps/finance/reference_data.py) or one of: qr-via-cash, skip. «Контрагент» is the name in the
-    program; «=Откуда» takes the 1C name of the line through the names file.
+    program; «=Откуда» takes the 1C name of the line through the names file. For an expense or other
+    income it is only written into the document («Кому / от кого»): such money makes no debt.
+    «Пояснение» is for the person who checks; «В документ» (may be missing) is added to the note of
+    the document.
 
 контрагенты-1с.csv — names:
     Имя в 1С;Наше имя;Роль      roles: покупатель, группа, поставщик, сотрудник (several through «,»)
@@ -58,6 +61,7 @@ class Rule:
     target_party: str
     check: bool
     note: str
+    document_note: str = ""
 
     def matches(self, row):
         if self.where and self.where != row.source:
@@ -88,6 +92,7 @@ class Decision:
     check: bool = False
     note: str = ""
     rule: int = 0
+    document_note: str = ""
     extra: dict = field(default_factory=dict)
 
 
@@ -116,6 +121,7 @@ def load_rules(path):
             target_party=row.get("Контрагент", "").strip(),
             check=row.get("Проверить", "").strip().lower() in ("да", "1", "+"),
             note=row.get("Пояснение", "").strip(),
+            document_note=row.get("В документ", "").strip(),
         )
         if rule.target in ARTICLE_OPERATIONS and not rule.target_article:
             raise ReportError(f"Правило {rule.number}: для «{OPERATIONS[rule.target]}» нужна статья.")
@@ -170,6 +176,7 @@ def classify(rows, rules, names):
                 check=rule.check,
                 note=rule.note,
                 rule=rule.number,
+                document_note=rule.document_note,
             )
         )
     return decisions

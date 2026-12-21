@@ -49,7 +49,8 @@ class Command(BaseCommand):
         if not options["apply"]:
             self.stdout.write(self.style.WARNING("Ничего не проведено. Для проведения добавьте --apply."))
             return
-        from apps.onec.post import Loader, LoadError, reconcile
+        from apps.onec.check import reconcile
+        from apps.onec.post import Loader, LoadError
 
         try:
             posted = Loader(plan, log=lambda text: self.stdout.write(text)).run()

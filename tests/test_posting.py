@@ -9,7 +9,7 @@ from apps.core.models import Document, Organization, Party
 from apps.core.quantities import display_rate, q_money, q_rate
 from apps.core.services import record_opening, reverse_document
 from apps.finance.models import CashOperation, MoneyAccount, MoneyMove, OpenItem
-from apps.finance.queries import money_balance, party_amount
+from apps.finance.queries import item_remaining, money_balance, party_amount
 from apps.finance.services import recognize_accountable, record_money
 from apps.inventory.models import Product, StockMove
 from apps.inventory.queries import stock_qty
@@ -282,6 +282,35 @@ def test_sale_debt_stays_until_paid_and_stock_moves_on_issue(mill):
     record_money(operation=mill.receive, account=mill.cash, amount="3000", effective_date=DAY, party=mill.customer)
     assert party_amount(mill.customer, "receivable", "they_owe", "KGS") == Decimal("7000")
     assert money_balance(mill.cash) == Decimal("3000")
+
+
+def _sale_left(sale):
+    item = OpenItem.objects.get(document=sale.document, side=OpenItem.Side.THEY_OWE)
+    return item_remaining(item)
+
+
+def test_money_taken_with_a_sale_closes_that_sale_and_not_an_older_debt(mill):
+    older = record_sale(customer=mill.customer, effective_date=DAY, lines=[{"product": mill.wheat, "quantity": "100", "price": "10"}])
+    today = record_sale(
+        customer=mill.customer, effective_date=DAY, lines=[{"product": mill.wheat, "quantity": "50", "price": "10"}], paid_now=Decimal("500")
+    )
+    record_money(operation=mill.receive, account=mill.cash, amount="500", effective_date=DAY, party=mill.customer, sale=today)
+    assert (_sale_left(older), _sale_left(today)) == (Decimal("1000"), Decimal("0"))
+    # Money brought later without a sale goes to the oldest debt, as before.
+    record_money(operation=mill.receive, account=mill.cash, amount="400", effective_date=DAY, party=mill.customer)
+    assert _sale_left(older) == Decimal("600")
+
+
+def test_an_advance_closes_only_what_the_sale_payment_leaves(mill):
+    record_money(operation=mill.receive, account=mill.cash, amount="300", effective_date=DAY, party=mill.customer)
+    sale = record_sale(
+        customer=mill.customer, effective_date=DAY, lines=[{"product": mill.wheat, "quantity": "50", "price": "10"}], paid_now=Decimal("400")
+    )
+    assert _sale_left(sale) == Decimal("400")
+    record_money(operation=mill.receive, account=mill.cash, amount="400", effective_date=DAY, party=mill.customer, sale=sale)
+    assert _sale_left(sale) == Decimal("0")
+    # 100 of the advance closed the sale; 200 stays the customer's advance.
+    assert party_amount(mill.customer, "receivable", "we_owe", "KGS") == Decimal("200")
 
 
 def test_one_party_keeps_supplier_and_customer_debts_apart(mill):
