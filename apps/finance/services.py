@@ -8,6 +8,7 @@ from apps.core.models import Currency, Document, Party
 from apps.core.quantities import q_money, q_rate
 from apps.core.services import draft_document, post_document, require_active
 from apps.finance.models import (
+    BORROW_EFFECTS,
     GROUP_EFFECTS,
     MONEY_IN_EFFECTS,
     MONEY_OUT_EFFECTS,
@@ -297,7 +298,7 @@ def _accountable_remaining(party, currency):
 
 
 def loan_balance(party, currency="KGS"):
-    """What this person still owes on loans (minus what we owe them)."""
+    """What this person still owes on loans (minus what we owe them). Negative: we owe them, a credit we took."""
     return _lane_remaining(party, OpenItem.Lane.LOAN, OpenItem.Side.THEY_OWE, currency) - _lane_remaining(
         party, OpenItem.Lane.LOAN, OpenItem.Side.WE_OWE, currency
     )
@@ -323,6 +324,8 @@ def _check_parties(effect, party, expense_category):
         raise ValidationError("Выберите предприятие группы. Отметка ставится в карточке контрагента.")
     if effect in (Effect.LOAN_OUT, Effect.LOAN_IN, Effect.LOAN_WITHHOLD) and party is None:
         raise ValidationError("Укажите, кто берёт или возвращает займ.")
+    if effect in BORROW_EFFECTS and party is None:
+        raise ValidationError("Укажите, кто дал кредит или займ: банк, фонд или человек.")
     if effect == Effect.INCOME:
         if party is not None:
             raise ValidationError("Прочее поступление не относится к контрагенту. Укажите, от кого, в поле «От кого».")
@@ -376,6 +379,18 @@ def _post_effect(document, *, operation, account, party, amount, counter_account
                 raise ValidationError(f"{verb} больше долга по займу: {party.name} должен {owed:,.2f} {currency}.".replace(",", " "))
         side = OpenItem.Side.THEY_OWE if effect in (Effect.GROUP_OUT, Effect.LOAN_OUT) else OpenItem.Side.WE_OWE
         item = add_open_item(document, party, side, lane, amount, operation.name, currency=currency)
+        auto_allocate(item, document)
+    elif effect in BORROW_EFFECTS:
+        # Taken: we owe the lender. Repaid: our debt to it gets smaller, never below zero.
+        # Interest is not a repayment: it is an expense under its own article.
+        if effect == Effect.REPAY:
+            owed = _lane_remaining(party, OpenItem.Lane.LOAN, OpenItem.Side.WE_OWE, currency)
+            if amount > owed:
+                raise ValidationError(
+                    f"Погашение больше долга: мы должны {party.name} {owed:,.2f} {currency}.".replace(",", " ")
+                )
+        side = OpenItem.Side.WE_OWE if effect == Effect.BORROW else OpenItem.Side.THEY_OWE
+        item = add_open_item(document, party, side, OpenItem.Lane.LOAN, amount, operation.name, currency=currency)
         auto_allocate(item, document)
 
 
