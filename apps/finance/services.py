@@ -1,8 +1,11 @@
+import contextvars
 import uuid
+from contextlib import contextmanager
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Sum
 
 from apps.core.models import Currency, Document, Party
 from apps.core.quantities import q_money, q_rate
@@ -27,16 +30,98 @@ def lock_accounts(accounts):
     return {row.pk: row for row in locked}
 
 
+def shortfall_text(day, balance):
+    """«на 21/12/2026 остаток стал бы −5 000,50»: where and how far an account would fall short."""
+    amount = f"{abs(balance):,.2f}".replace(",", " ").replace(".", ",")
+    if amount.endswith(",00"):
+        amount = amount[:-3]
+    return f"на {day:%d/%m/%Y} остаток стал бы {'−' if balance < 0 else ''}{amount}"
+
+
+def _shortfall(account, day, balance):
+    return ValidationError(f"Недостаточно денег на счёте «{account}»: {shortfall_text(day, balance)}.")
+
+
+# Accounts touched while a document is changed: account pk → (account, its moves before the change).
+_CHANGING = contextvars.ContextVar("money_changing", default=None)
+
+
+def _history(account_id):
+    return list(MoneyMove.objects.filter(account_id=account_id).values_list("effective_date", "amount_delta"))
+
+
+def money_change_started(account):
+    """Inside money_checked_together: keep the account's moves before its first change and say so."""
+    changing = _CHANGING.get()
+    if changing is None:
+        return False
+    if account.pk not in changing:
+        changing[account.pk] = (account, _history(account.pk))
+    return True
+
+
+def _closings(rows):
+    """{day: balance at the end of that day}."""
+    by_day = {}
+    for day, amount in rows:
+        by_day[day] = by_day.get(day, Decimal("0")) + amount
+    balance = Decimal("0")
+    closings = {}
+    for day in sorted(by_day):
+        balance += by_day[day]
+        closings[day] = balance
+    return closings
+
+
+@contextmanager
+def money_checked_together():
+    """Judge every money move inside by what they change together, not one by one.
+
+    Changing a document takes its old money away and posts the new. Checked step by step, the
+    step between can refuse a document posted again without a change: its old amount is gone
+    before the same amount comes back. Here each touched account is checked once at the end, day
+    by day: no day may end below the floor unless it did before the change.
+    """
+    if _CHANGING.get() is not None:
+        yield
+        return
+    changing = {}
+    token = _CHANGING.set(changing)
+    try:
+        yield
+    finally:
+        _CHANGING.reset(token)
+    for account_id, (account, rows) in changing.items():
+        floor = -account.overdraft_limit
+        old, new = _closings(rows), _closings(_history(account_id))
+        balance_old = balance_new = Decimal("0")
+        for day in sorted(set(old) | set(new)):
+            balance_old = old.get(day, balance_old)
+            balance_new = new.get(day, balance_new)
+            if balance_old >= floor > balance_new:
+                raise _shortfall(account, day, balance_new)
+
+
 def assert_money(account, effective_date, delta):
-    rows = list(MoneyMove.objects.filter(account=account).values_list("effective_date", "amount_delta", "pk"))
-    rows.append((effective_date, delta, 10**18))
-    rows.sort(key=lambda row: (row[0], row[2]))
-    running = Decimal("0")
+    """Refuse a move that takes the account below its floor on its own date or any later one.
+
+    The move goes after every move of its date. Only a fall it causes counts: money coming in
+    never refuses, and a shortfall already in the history (a year loaded from 1С as 1С had it)
+    neither blocks other documents nor is blamed on this one.
+    """
+    if money_change_started(account) or delta >= 0:
+        return
     floor = -account.overdraft_limit
-    for _date, amount, _pk in rows:
-        running += amount
-        if running < floor:
-            raise ValidationError(f"Недостаточно денег на счёте «{account}».")
+    moves = MoneyMove.objects.filter(account=account)
+    balance = moves.filter(effective_date__lte=effective_date).aggregate(total=Sum("amount_delta"))["total"]
+    balance = balance or Decimal("0")
+    if balance >= floor > balance + delta:
+        raise _shortfall(account, effective_date, balance + delta)
+    later = moves.filter(effective_date__gt=effective_date).order_by("effective_date", "pk")
+    for day, amount in later.values_list("effective_date", "amount_delta"):
+        balance += amount
+        if balance >= floor > balance + delta:
+            raise _shortfall(account, day, balance + delta)
 
 
 def add_money(document, account, delta, operation=None, pair=None):
@@ -841,6 +926,7 @@ def money_edit_blocker(money):
 
 
 @transaction.atomic
+@money_checked_together()
 def update_money(
     money,
     *,

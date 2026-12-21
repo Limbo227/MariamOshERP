@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from apps.core.quantities import display_rate, q_money, q_qty
 from apps.inventory.models import Product
 
@@ -12,6 +14,19 @@ def format_money(value):
     if text.endswith(",00"):
         text = text[:-3]
     return f"{sign}{text}"
+
+
+def format_price(value):
+    """A price as it is kept: «1 350», «1 354,2667». An average price from 1С keeps its decimals,
+    so a sale posted again from its form keeps its sums to the kopeck."""
+    if value is None or value == "":
+        return "—"
+    price = Decimal(str(value))
+    if price == q_money(price):
+        return format_money(price)
+    sign = "−" if price < 0 else ""
+    whole, frac = f"{abs(price):,.4f}".split(".")
+    return f"{sign}{whole.replace(',', ' ')},{frac.rstrip('0')}"
 
 
 def format_qty(value):

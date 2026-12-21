@@ -147,6 +147,7 @@ SECTIONS = {
     },
     "stock": {"stock_list", "move_list"},
     "reports": {
+        "report_month",
         "report_procurement",
         "report_shipments",
         "report_suppliers",

@@ -7,7 +7,7 @@ from django.db import transaction
 from apps.core.models import Document, Party
 from apps.core.services import commercial_lines, draft_document, post_document, require_active
 from apps.finance.models import OpenItem
-from apps.finance.services import add_open_item, auto_allocate
+from apps.finance.services import add_open_item, auto_allocate, money_checked_together
 from apps.sales.models import Sale, SaleLine
 
 
@@ -122,10 +122,34 @@ def _typed_rows(lines):
     return rows
 
 
-def _ship_and_take_money(sale, rows, placed, *, customer, effective_date, paid, account, actor, payment_method=""):
-    """The goods leave the warehouse and the money paid now goes to the cash desk."""
+def _take_sale_money(sale, *, customer, effective_date, amount, account, actor, payment_method="", note="", counterparty=""):
+    """Money taken with the sale: it comes to the cash desk or the bank and closes this sale first."""
     from apps.finance.models import CashOperation
     from apps.finance.services import record_money
+
+    if account is None:
+        raise ValidationError("Укажите кассу или счёт, куда пришли деньги.")
+    operation = CashOperation.objects.filter(code="receive-customer", active=True).first()
+    if operation is None:
+        raise ValidationError("Операция «Поступление от покупателя» не настроена.")
+    record_money(
+        operation=operation,
+        account=account,
+        amount=amount,
+        effective_date=effective_date,
+        party=customer,
+        note=note or f"Оплата по продаже {sale.document.number}",
+        actor=actor,
+        sale=sale,
+        payment_method=payment_method,
+        counterparty=counterparty,
+    )
+
+
+def _ship_and_take_money(
+    sale, rows, placed, *, customer, effective_date, paid, account, actor, payment_method="", note="", counterparty=""
+):
+    """The goods leave the warehouse and the money paid now goes to the cash desk."""
     from apps.inventory.services import record_issue
 
     sale_lines = list(sale.lines.order_by("pk"))
@@ -153,21 +177,16 @@ def _ship_and_take_money(sale, rows, placed, *, customer, effective_date, paid, 
     if paid < 0:
         raise ValidationError("Оплата не может быть отрицательной.")
     if paid > 0:
-        if account is None:
-            raise ValidationError("Укажите кассу или счёт, куда пришли деньги.")
-        operation = CashOperation.objects.filter(code="receive-customer", active=True).first()
-        if operation is None:
-            raise ValidationError("Операция «Поступление от покупателя» не настроена.")
-        record_money(
-            operation=operation,
-            account=account,
-            amount=paid,
+        _take_sale_money(
+            sale,
+            customer=customer,
             effective_date=effective_date,
-            party=customer,
-            note=f"Оплата по продаже {sale.document.number}",
+            amount=paid,
+            account=account,
             actor=actor,
-            sale=sale,
             payment_method=payment_method,
+            note=note,
+            counterparty=counterparty,
         )
 
 
@@ -239,6 +258,7 @@ def sale_change_blocker(sale):
 
 
 @transaction.atomic
+@money_checked_together()
 def update_sale(
     sale,
     *,
@@ -252,10 +272,15 @@ def update_sale(
     vehicle="",
     note="",
     actor=None,
+    keep_payments=False,
 ):
     """Change a sale under the same number: lines, shipment and the money taken with it.
 
     The old shipment and payment of this sale are removed and written again from the form.
+    With ``keep_payments`` the money taken with the sale is written again as it was, each
+    payment to its own account, by its own method and with its own comment: a sale paid in
+    two ways (cash and QR) does not fit the form's one payment. A payment written again
+    unchanged keeps its comment (for a year loaded from 1С, the 1С line it came from).
     A later payment of the customer that had closed this sale stays and closes it again.
     """
     from apps.core.posting import delete_document, unpost_document
@@ -269,6 +294,18 @@ def update_sale(
         raise ValidationError("Продажа оформляется на покупателя.")
     Party.objects.select_for_update().get(pk=customer.pk)
     rows = _typed_rows(lines)
+    old_payments = [
+        {
+            "account": money.account,
+            "amount": money.amount,
+            "payment_method": money.payment_method,
+            "note": money.document.note,
+            "counterparty": money.counterparty,
+        }
+        for money in sale_payments(sale)
+    ]
+    if keep_payments:
+        paid = sum((payment["amount"] for payment in old_payments), Decimal("0"))
     for money in list(sale_payments(sale)):
         delete_document(money.document, actor=actor)
     for issue in list(sale_issues(sale)):
@@ -313,6 +350,21 @@ def update_sale(
             "total": total,
         },
     )
+    if keep_payments:
+        _ship_and_take_money(
+            sale, rows, placed, customer=customer, effective_date=effective_date, paid=0, account=None, actor=actor
+        )
+        for payment in old_payments:
+            _take_sale_money(sale, customer=customer, effective_date=effective_date, actor=actor, **payment)
+        return sale
+    same = [
+        payment
+        for payment in old_payments
+        if len(old_payments) == 1
+        and payment["account"] == account
+        and payment["payment_method"] == payment_method
+        and payment["amount"] == Decimal(paid or 0)
+    ]
     _ship_and_take_money(
         sale,
         rows,
@@ -323,6 +375,8 @@ def update_sale(
         account=account,
         actor=actor,
         payment_method=payment_method,
+        note=same[0]["note"] if same else "",
+        counterparty=same[0]["counterparty"] if same else "",
     )
     return sale
 

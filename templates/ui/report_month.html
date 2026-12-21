@@ -1,0 +1,211 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Итоги месяца{% endblock %}
+{% block breadcrumb %}Отчёты / Итоги месяца{% endblock %}
+{% block heading %}Итоги месяца{% endblock %}
+{% block content %}
+  {% include "ui/_report_tabs.html" %}
+  {% with r=report %}
+  <form method="get" class="mb-3 flex flex-wrap items-end gap-2 print:hidden">
+    {% if previous %}<a class="btn-ghost" href="?month={{ previous }}" title="Месяц раньше">←</a>{% endif %}
+    <label class="text-sm">Месяц
+      <select name="month" class="field-input w-48" onchange="this.form.submit()">
+        {% for item in months %}<option value="{{ item.value }}" {% if item.value == chosen %}selected{% endif %}>{{ item.label }}</option>{% endfor %}
+      </select>
+    </label>
+    {% if next %}<a class="btn-ghost" href="?month={{ next }}" title="Месяц позже">→</a>{% endif %}
+    <button type="button" class="btn-ghost" onclick="window.print()">{% icon "print" "h-4 w-4" %}Печать</button>
+  </form>
+  <p class="mb-4 text-sm text-slate-600">
+    {{ r.period.start|date:"d/m/Y" }} — {{ r.period.end|date:"d/m/Y" }}{% if r.running %} · месяц ещё идёт{% endif %}.
+    Сравнение {{ r.compared }} ({{ r.before.start|date:"d/m/Y" }} — {{ r.before.end|date:"d/m/Y" }}). Деньги — в сомах.
+  </p>
+
+  <section class="mb-6 grid gap-3 sm:grid-cols-2 {% if r.output %}xl:grid-cols-5{% else %}xl:grid-cols-4{% endif %}" aria-label="Главные цифры">
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Продажи</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ r.sales.amount|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      {% include "ui/_month_change.html" with value=r.sales.change up_is_good=True %}
+      <p class="mt-1 text-xs text-slate-500">{{ r.sales.invoices }} накладных{% for item in r.sales.by_type %} · {{ item.label|lower }} {{ item.tons }} т{% endfor %}</p>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Получено от покупателей</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ r.money.totals.total|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      {% include "ui/_month_change.html" with value=r.money_change up_is_good=True %}
+      <p class="mt-1 text-xs text-slate-500">при продаже {{ r.money.totals.sale|money }} · погашение долга {{ r.money.totals.later|money }}</p>
+    </article>
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Долг покупателей на {{ r.period.end|date:"d/m" }}</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ r.debts.end.debt|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      <p class="mt-1 text-xs font-medium {% if r.debt_change > 0 %}text-red-700{% elif r.debt_change < 0 %}text-emerald-700{% else %}text-slate-500{% endif %}">
+        {% if r.debt_change > 0 %}▲ вырос на {{ r.debt_change|money }}{% elif r.debt_change < 0 %}▼ снизился на {{ r.debt_change|money|cut:"−" }}{% else %}не изменился{% endif %} за период
+      </p>
+      <p class="mt-1 text-xs text-slate-500">должны {{ r.debts.end.debtors }} покупателей{% if r.debts.end.advance %} · предоплата {{ r.debts.end.advance|money }}{% endif %}</p>
+    </article>
+    {% if r.output %}
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Выпуск муки</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ r.output.tons }} <span class="text-sm font-normal text-slate-500">т</span></p>
+      {% include "ui/_month_change.html" with value=r.output.change up_is_good=True %}
+      <p class="mt-1 text-xs text-slate-500">{{ r.output.now.bags }} мешков</p>
+    </article>
+    {% endif %}
+    <article class="card p-4">
+      <h2 class="text-sm text-slate-500">Все деньги за период</h2>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ r.cash.closing|money }} <span class="text-sm font-normal text-slate-500">сом на конец</span></p>
+      <p class="mt-1 text-xs text-slate-500">пришло {{ r.cash.total_in|money }} · ушло {{ r.cash.total_out|money }}</p>
+      <p class="text-xs text-slate-500">на начало {{ r.cash.opening|money }}</p>
+    </article>
+  </section>
+
+  <section class="mb-6">
+    <h2 class="mb-2 text-base font-semibold">Продажи по товарам</h2>
+    <div class="card overflow-x-auto">
+      <table class="data-table">
+        <thead><tr>
+          <th>Товар</th><th class="text-right">Количество</th><th class="text-right">Вес, т</th><th class="text-right">Сумма, сом</th>
+          <th class="text-right">Средняя цена</th><th class="w-40">Доля выручки</th><th class="text-right">{{ r.compared|capfirst }}</th>
+        </tr></thead>
+        <tbody>
+          {% for group in r.sales.groups %}
+            <tr class="bg-slate-50 font-semibold">
+              <td>{{ group.label|capfirst }}</td>
+              <td class="text-right tabular-nums">{% if group.bags %}{{ group.bags|money }} меш.{% endif %}</td>
+              <td class="text-right tabular-nums">{{ group.weight }}</td>
+              <td class="text-right tabular-nums">{{ group.amount|money }}</td>
+              <td class="text-right tabular-nums font-normal text-slate-600">{% if group.price_kg %}{{ group.price_kg }} / кг{% endif %}</td>
+              <td>{% include "ui/_month_share.html" with share=group.share %}</td>
+              <td class="text-right">{% include "ui/_month_change.html" with value=group.change up_is_good=True before=group.before compact=True %}</td>
+            </tr>
+            {% for row in group.rows %}
+              <tr>
+                <td class="pl-6">{{ row.product.name }}</td>
+                <td class="text-right tabular-nums">{{ row.quantity }}</td>
+                <td class="text-right tabular-nums">{{ row.weight }}</td>
+                <td class="text-right tabular-nums">{{ row.amount|money }}</td>
+                <td class="text-right tabular-nums text-slate-600">{{ row.price }}</td>
+                <td>{% include "ui/_month_share.html" with share=row.share thin=True %}</td>
+                <td class="text-right">{% include "ui/_month_change.html" with value=row.change up_is_good=True before=row.before compact=True %}</td>
+              </tr>
+            {% endfor %}
+          {% empty %}
+            <tr><td colspan="7" class="px-3 py-6 text-center text-slate-500">За период продаж нет.</td></tr>
+          {% endfor %}
+        </tbody>
+        {% if r.sales.groups %}
+        <tfoot><tr class="font-semibold">
+          <td>Итого</td>
+          <td class="text-right tabular-nums">{% if r.sales.bags %}{{ r.sales.bags|money }} меш.{% endif %}</td>
+          <td class="text-right tabular-nums">{{ r.sales.weight }}</td>
+          <td class="text-right tabular-nums">{{ r.sales.amount|money }}</td>
+          <td></td><td></td>
+          <td class="text-right">{% include "ui/_month_change.html" with value=r.sales.change up_is_good=True before=r.sales.before compact=True %}</td>
+        </tr></tfoot>
+        {% endif %}
+      </table>
+    </div>
+    <p class="mt-2 text-xs text-slate-500">Сорт муки взят из названия товара: «Высший/С», «в/с» — высший, «1/С» — первый, «2/С» — второй. Вес мешка — из карточки товара. {% if can.sale_list %}<a class="underline" href="{{ sales_url }}">Все продажи →</a>{% endif %}</p>
+  </section>
+
+  <section class="mb-6 grid gap-6 xl:grid-cols-2">
+    <div>
+      <h2 class="mb-2 text-base font-semibold">Деньги от покупателей</h2>
+      <div class="card overflow-x-auto">
+        <table class="data-table">
+          <thead><tr><th>Как заплатили</th><th class="text-right">При продаже</th><th class="text-right">Погашение долга</th><th class="text-right">Всего</th></tr></thead>
+          <tbody>
+            {% for row in r.money.rows %}
+              <tr><td>{{ row.label }}</td><td class="text-right tabular-nums">{{ row.sale|money }}</td><td class="text-right tabular-nums">{{ row.later|money }}</td><td class="text-right font-semibold tabular-nums">{{ row.total|money }}</td></tr>
+            {% endfor %}
+          </tbody>
+          <tfoot><tr class="font-semibold"><td>Итого</td><td class="text-right tabular-nums">{{ r.money.totals.sale|money }}</td><td class="text-right tabular-nums">{{ r.money.totals.later|money }}</td><td class="text-right tabular-nums">{{ r.money.totals.total|money }}</td></tr></tfoot>
+        </table>
+      </div>
+      <p class="mt-2 text-xs text-slate-500">
+        «При продаже» — деньги, принятые в самой продаже (по факту отгрузки). «Погашение долга» — оплаты позже, через «Поступление от покупателя»: они закрывают самый старый долг, лишнее остаётся предоплатой.
+        Наличные приходят в кассу, QR и перевод — на счёт в банке.
+        {% if can.cash_in %}<a class="underline" href="{{ cash_in_url }}">Все поступления от покупателей →</a>{% endif %}
+      </p>
+    </div>
+    <div>
+      <h2 class="mb-2 text-base font-semibold">Долги покупателей</h2>
+      <div class="card overflow-x-auto">
+        <table class="data-table">
+          <tbody>
+            <tr><td>Долг на начало ({{ r.debts.start_day|date:"d/m/Y" }})</td><td class="text-right tabular-nums">{{ r.debts.start.net|money }}</td></tr>
+            <tr><td class="pl-6">+ продано в долг (продажи минус оплата при продаже)</td><td class="text-right tabular-nums">{{ r.debts.on_credit|money }}</td></tr>
+            <tr><td class="pl-6">− оплачено после продажи (погашение долга, предоплата)</td><td class="text-right tabular-nums">{{ r.debts.repaid|money }}</td></tr>
+            {% if r.debts.other %}<tr><td class="pl-6">± начальные остатки и исправления</td><td class="text-right tabular-nums">{{ r.debts.other|money }}</td></tr>{% endif %}
+            <tr class="font-semibold"><td>Долг на конец ({{ r.period.end|date:"d/m/Y" }})</td><td class="text-right tabular-nums">{{ r.debts.end.net|money }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-2 text-xs text-slate-500">
+        Долг за вычетом предоплат. На конец: должны {{ r.debts.end.debtors }} покупателей — {{ r.debts.end.debt|money }}{% if r.debts.end.advance %}; предоплата у {{ r.debts.end.ahead }} — {{ r.debts.end.advance|money }}{% endif %}.
+        На начало: {{ r.debts.start.debt|money }}{% if r.debts.start.advance %}, предоплата {{ r.debts.start.advance|money }}{% endif %}.
+        {% if can.customer_debts %}<a class="underline" href="{% url 'customer_debts' %}">Покупатели и долги →</a>{% endif %}
+      </p>
+    </div>
+  </section>
+
+  <section class="mb-6">
+    <h2 class="mb-2 text-base font-semibold">Крупнейшие покупатели</h2>
+    <div class="card overflow-x-auto">
+      <table class="data-table">
+        <thead><tr>
+          <th>Покупатель</th><th class="text-right">Вес, т</th><th class="text-right">Куплено, сом</th><th class="w-40">Доля</th>
+          <th class="text-right">Оплатил при продаже</th><th class="text-right">Погасил долга</th><th class="text-right">Долг на {{ r.period.end|date:"d/m" }}</th>
+        </tr></thead>
+        <tbody>
+          {% for row in r.customers.rows %}
+            <tr>
+              <td>{% if can.sale_list %}<a class="underline decoration-slate-300" href="{% url 'sale_list' %}?customer={{ row.party_id }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</td>
+              <td class="text-right tabular-nums">{{ row.weight }}</td>
+              <td class="text-right tabular-nums">{{ row.amount|money }}</td>
+              <td>{% include "ui/_month_share.html" with share=row.share thin=True %}</td>
+              <td class="text-right tabular-nums">{{ row.paid_at_sale|money }}</td>
+              <td class="text-right tabular-nums">{{ row.paid_later|money }}</td>
+              <td class="text-right tabular-nums {% if row.debt %}font-semibold{% else %}text-slate-400{% endif %}">{{ row.debt|money }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7" class="px-3 py-6 text-center text-slate-500">За период продаж нет.</td></tr>
+          {% endfor %}
+          {% if r.customers.others %}
+            <tr class="text-slate-600"><td>Остальные {{ r.customers.others.count }} покупателей</td><td></td><td class="text-right tabular-nums">{{ r.customers.others.amount|money }}</td><td>{% include "ui/_month_share.html" with share=r.customers.others.share thin=True %}</td><td></td><td></td><td></td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="mb-6">
+    <h2 class="mb-2 flex flex-wrap items-baseline gap-x-3 text-base font-semibold">Все деньги за период <span class="text-xs font-normal text-slate-500">все кассы и банковские счета в сомах, без переводов между ними</span></h2>
+    <div class="grid gap-6 xl:grid-cols-2">
+      <div class="card overflow-x-auto">
+        <table class="data-table">
+          <thead><tr><th>Пришло</th><th class="text-right">Сумма, сом</th></tr></thead>
+          <tbody>
+            {% for section in r.cash.money_in %}<tr><td>{{ section.label }}</td><td class="text-right tabular-nums">{{ section.total|money }}</td></tr>
+            {% empty %}<tr><td colspan="2" class="px-3 py-4 text-center text-slate-500">Поступлений нет.</td></tr>{% endfor %}
+          </tbody>
+          <tfoot><tr class="font-semibold"><td>Итого пришло</td><td class="text-right tabular-nums">{{ r.cash.total_in|money }}</td></tr></tfoot>
+        </table>
+      </div>
+      <div class="card overflow-x-auto">
+        <table class="data-table">
+          <thead><tr><th>Ушло</th><th class="text-right">Сумма, сом</th></tr></thead>
+          <tbody>
+            {% for section in r.cash.money_out %}<tr><td>{{ section.label }}</td><td class="text-right tabular-nums">{{ section.total|money }}</td></tr>
+            {% empty %}<tr><td colspan="2" class="px-3 py-4 text-center text-slate-500">Расходов нет.</td></tr>{% endfor %}
+          </tbody>
+          <tfoot><tr class="font-semibold"><td>Итого ушло</td><td class="text-right tabular-nums">{{ r.cash.total_out|money }}</td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+    <p class="mt-2 text-xs text-slate-500">
+      На начало {{ r.cash.opening|money }} + пришло {{ r.cash.total_in|money }} − ушло {{ r.cash.total_out|money }} = на конец {{ r.cash.closing|money }}.
+      {% if can.report_cashflow %}<a class="underline" href="{{ cashflow_url }}">Подробно по статьям — «Денежный поток» →</a>{% endif %}
+    </p>
+  </section>
+  {% endwith %}
+{% endblock %}

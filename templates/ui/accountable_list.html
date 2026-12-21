@@ -23,9 +23,9 @@
       <thead><tr><th>Дата</th><th>Документ</th><th>Сотрудник</th><th>На что</th><th class="text-right">Выдано</th><th class="text-right">Не отчитался</th><th><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>
         {% for row in rows %}
-          <tr data-href="{% url 'money_detail' row.item.document.money.pk %}">
+          <tr{% if row.money %} data-href="{% url 'money_detail' row.money.pk %}"{% endif %}>
             <td class="whitespace-nowrap">{{ row.item.effective_date|date:"d/m/Y" }}</td>
-            <td class="whitespace-nowrap"><a class="font-medium text-accent-ink underline" href="{% url 'money_detail' row.item.document.money.pk %}">{{ row.item.document.number }}</a></td>
+            <td class="whitespace-nowrap">{% if row.money %}<a class="font-medium text-accent-ink underline" href="{% url 'money_detail' row.money.pk %}">{{ row.item.document.number }}</a>{% else %}{{ row.item.document.number }}{% endif %}</td>
             <td>{{ row.item.party.name }}</td>
             <td class="max-w-sm text-slate-600">{{ row.item.document.note|default:"—"|truncatechars:80 }}</td>
             <td class="text-right tabular-nums">{{ row.item.amount|money }} {{ row.item.currency }}</td>

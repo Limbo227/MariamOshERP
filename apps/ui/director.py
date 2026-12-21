@@ -30,7 +30,7 @@ def _weight(product, quantity):
     return ZERO
 
 
-def _flour_output(since, until):
+def flour_output(since, until):
     lines = OutputLine.objects.filter(
         report__document__effective_date__gte=since,
         report__document__effective_date__lte=until,
@@ -148,8 +148,8 @@ def director_figures():
     balances = supplier_balances()
     return {
         "day": day,
-        "output_today": _flour_output(day, day) if enabled(FLOUR) else None,
-        "output_month": _flour_output(month, day) if enabled(FLOUR) else None,
+        "output_today": flour_output(day, day) if enabled(FLOUR) else None,
+        "output_month": flour_output(month, day) if enabled(FLOUR) else None,
         "sales_today": _sales(day, day),
         "sales_month": _sales(month, day),
         "money_today": _money_today(day),

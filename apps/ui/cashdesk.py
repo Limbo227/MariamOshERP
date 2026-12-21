@@ -39,7 +39,7 @@ from apps.finance.statements import (
 )
 from apps.procurement.models import Shipment
 from apps.sales.models import Sale
-from apps.ui.access import default_account, fit_accounts, own_accounts
+from apps.ui.access import default_account, fit_accounts, may_handle_money, own_accounts
 from apps.ui.cashforms import article_field, articles, next_url
 from apps.ui.fields import StyledForm, date_field, money_field, parse_day
 from apps.ui.formatting import format_money
@@ -192,14 +192,26 @@ def _open_advances_qs():
         for item in OpenItem.objects.filter(lane=OpenItem.Lane.ACCOUNTABLE, side=OpenItem.Side.THEY_OWE)
         if item_remaining(item) > 0
     ]
-    return OpenItem.objects.filter(pk__in=ids).select_related("party", "document").order_by("effective_date", "pk")
+    return (
+        OpenItem.objects.filter(pk__in=ids)
+        .select_related(
+            "party",
+            "document__money__operation",
+            "document__money__account",
+            "document__money__counter_account",
+        )
+        .order_by("effective_date", "pk")
+    )
 
 
 @erp_page
 def accountable_list(request):
     rows = []
     for item in _open_advances_qs():
-        rows.append({"item": item, "left": item_remaining(item)})
+        money = getattr(item.document, "money", None)
+        # An advance paid from an account the person does not keep is listed, but not opened.
+        opens = money is not None and may_handle_money(request.user, money)
+        rows.append({"item": item, "left": item_remaining(item), "money": money if opens else None})
     by_person = {}
     for row in rows:
         key = (row["item"].party, row["item"].currency)

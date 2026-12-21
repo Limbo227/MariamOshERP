@@ -30,7 +30,7 @@ PARTIES = "parties"
 DIRECTORIES = "directories"
 
 RIGHTS = {
-    OVERVIEW: "Сводка руководителя на главной",
+    OVERVIEW: "Сводка руководителя: главная и «Итоги месяца»",
     CASH: "Касса: приход, расход, взнос в банк, подотчёт, займы",
     BANK: "Банк: оплаты со счёта, выписки, обмен валюты",
     PURCHASE: "Закупки: заказы, договоры, спецификации, поставки, отчёты по закупкам",
@@ -77,7 +77,16 @@ ROLES = {
     "boss": Role(
         "Руководитель",
         frozenset(RIGHTS),
-        ("finance_home", "cash_book", "sale_list", "customer_debts", "stock_list", "report_cashflow", "report_suppliers"),
+        (
+            "report_month",
+            "finance_home",
+            "cash_book",
+            "sale_list",
+            "customer_debts",
+            "stock_list",
+            "report_cashflow",
+            "report_suppliers",
+        ),
     ),
     "cashier": Role(
         "Кассир",

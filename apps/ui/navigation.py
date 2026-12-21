@@ -149,6 +149,7 @@ BLOCKS = [
         "label": "Отчёты",
         "icon": "chart",
         "groups": [
+            {"label": "Руководителю", "items": [("report_month", "Итоги месяца")]},
             {"label": "Деньги", "items": [("report_cashflow", "Денежный поток"), ("report_money", "Остатки денег")]},
             {"label": "Расчёты", "items": [("report_debtors", "Дебиторы"), ("customer_debts", "Покупатели и долги")]},
             {"label": "Продажи и склад", "items": [("report_sales", "Продажи"), ("report_stock", "Движение запасов")]},

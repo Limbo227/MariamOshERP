@@ -26,7 +26,7 @@ from apps.sales.services import (
 )
 from apps.ui import related
 from apps.ui.fields import parse_day
-from apps.ui.formatting import format_money, format_qty
+from apps.ui.formatting import format_money, format_price, format_qty
 from apps.ui.http import erp_page, error_text, pager
 from apps.ui.lines import Catalog, blank_rows, finished_products, read_rows, to_number
 
@@ -239,7 +239,7 @@ def _form_from_sale(sale, accounts):
         {
             "product": row["line"].product.name,
             "count": format_qty(row["count"]),
-            "price": format_money(row["price"]),
+            "price": format_price(row["price"]),
             "error": "",
         }
         for row in figures["lines"]
@@ -284,6 +284,11 @@ def _sale_page(request, sale=None):
         }
         shown = blank_rows(6)
     locked = sale_change_blocker(sale) if sale is not None else ""
+    # A sale paid in several ways (cash and QR) does not fit the one payment of the form: its
+    # payments are shown as a list and written again as they were.
+    kept_payments = list(sale_payments(sale)) if sale is not None else []
+    if len(kept_payments) < 2:
+        kept_payments = []
     error = ""
     if request.method == "POST" and not locked:
         for key in ("customer", "paid", "account", "method", "driver", "vehicle", "note"):
@@ -305,6 +310,8 @@ def _sale_page(request, sale=None):
         if form["method"] not in PaymentMethod.values:
             form["method"] = PaymentMethod.CASH
         account = _account_for(accounts, form["method"], form["account"])
+        if kept_payments:
+            paid, account = Decimal("0"), None
         if paid > 0 and account is None:
             if form["method"] == PaymentMethod.CASH:
                 problems.append("Нет кассы для наличных. Заведите её: Финансы → Кассы → Добавить кассу.")
@@ -327,7 +334,10 @@ def _sale_page(request, sale=None):
                 actor=request.user,
             )
             try:
-                saved = update_sale(sale, **values) if sale is not None else sell_and_ship(**values)
+                if sale is not None:
+                    saved = update_sale(sale, **values, keep_payments=bool(kept_payments))
+                else:
+                    saved = sell_and_ship(**values)
             except ValidationError as exc:
                 problems.append(error_text(exc))
             else:
@@ -359,6 +369,7 @@ def _sale_page(request, sale=None):
         "position": customer_position(selected),
         "error": error,
         "sale": sale,
+        "kept_payments": kept_payments,
     }
     if sale is not None:
         from apps.finance.queries import item_remaining
