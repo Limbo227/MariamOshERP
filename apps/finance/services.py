@@ -8,6 +8,7 @@ from apps.core.models import Currency, Document, Party
 from apps.core.quantities import q_money, q_rate
 from apps.core.services import draft_document, post_document, require_active
 from apps.finance.models import (
+    BORROW_EFFECTS,
     GROUP_EFFECTS,
     MONEY_IN_EFFECTS,
     MONEY_OUT_EFFECTS,
@@ -257,7 +258,10 @@ def _settle_on(document, party, *, allocations, fifo, currency=None, allow_empty
         )
 
 
-def auto_allocate(payment_item, document):
+def auto_allocate(payment_item, document, limit=None):
+    """Close the oldest open items on the other side with this one. `limit`: close at most this much
+    (a sale leaves room for the money taken with it)."""
+    left = limit
     opposite = OpenItem.Side.WE_OWE if payment_item.side == OpenItem.Side.THEY_OWE else OpenItem.Side.THEY_OWE
     targets = OpenItem.objects.filter(
         party=payment_item.party,
@@ -266,13 +270,35 @@ def auto_allocate(payment_item, document):
         currency=payment_item.currency,
     )
     for target in targets.order_by("effective_date", "pk"):
+        if left is not None and left <= 0:
+            break
         take = min(item_remaining(payment_item), item_remaining(target))
+        if left is not None:
+            take = min(take, left)
         if take <= 0:
             continue
         if payment_item.side == OpenItem.Side.THEY_OWE:
             allocate_pair(target, payment_item, take, document)
         else:
             allocate_pair(payment_item, target, take, document)
+        if left is not None:
+            left -= take
+
+
+def _close_own_sale(payment_item, sale, document):
+    """Money taken with a sale closes that sale first, not the customer's oldest debt."""
+    target = OpenItem.objects.filter(
+        document=sale.document,
+        party=payment_item.party,
+        lane=OpenItem.Lane.RECEIVABLE,
+        side=OpenItem.Side.THEY_OWE,
+        currency=payment_item.currency,
+    ).first()
+    if target is None:
+        return
+    take = min(item_remaining(payment_item), item_remaining(target))
+    if take > 0:
+        allocate_pair(payment_item, target, take, document)
 
 
 def _expense_link(order, shipment):
@@ -297,7 +323,7 @@ def _accountable_remaining(party, currency):
 
 
 def loan_balance(party, currency="KGS"):
-    """What this person still owes on loans (minus what we owe them)."""
+    """What this person still owes on loans (minus what we owe them). Negative: we owe them, a credit we took."""
     return _lane_remaining(party, OpenItem.Lane.LOAN, OpenItem.Side.THEY_OWE, currency) - _lane_remaining(
         party, OpenItem.Lane.LOAN, OpenItem.Side.WE_OWE, currency
     )
@@ -323,6 +349,8 @@ def _check_parties(effect, party, expense_category):
         raise ValidationError("Выберите предприятие группы. Отметка ставится в карточке контрагента.")
     if effect in (Effect.LOAN_OUT, Effect.LOAN_IN, Effect.LOAN_WITHHOLD) and party is None:
         raise ValidationError("Укажите, кто берёт или возвращает займ.")
+    if effect in BORROW_EFFECTS and party is None:
+        raise ValidationError("Укажите, кто дал кредит или займ: банк, фонд или человек.")
     if effect == Effect.INCOME:
         if party is not None:
             raise ValidationError("Прочее поступление не относится к контрагенту. Укажите, от кого, в поле «От кого».")
@@ -337,7 +365,7 @@ def _check_parties(effect, party, expense_category):
 
 
 def _post_effect(document, *, operation, account, party, amount, counter_account=None, destination_amount=None,
-                 allocations=None, fifo=None):
+                 allocations=None, fifo=None, sale=None):
     """Money moves and debts of one money document. ``account`` and ``counter_account`` are locked rows."""
     Effect = CashOperation.Effect
     effect = operation.effect
@@ -359,6 +387,9 @@ def _post_effect(document, *, operation, account, party, amount, counter_account
         item = add_open_item(
             document, party, OpenItem.Side.WE_OWE, OpenItem.Lane.RECEIVABLE, amount, operation.name, currency=currency
         )
+        if sale is not None:
+            _close_own_sale(item, sale, document)
+        # The rest pays the oldest debt; what is still left stays as an advance.
         auto_allocate(item, document)
     elif effect == Effect.ACCOUNTABLE:
         add_open_item(document, party, OpenItem.Side.THEY_OWE, OpenItem.Lane.ACCOUNTABLE, amount, operation.name, currency=currency)
@@ -376,6 +407,18 @@ def _post_effect(document, *, operation, account, party, amount, counter_account
                 raise ValidationError(f"{verb} больше долга по займу: {party.name} должен {owed:,.2f} {currency}.".replace(",", " "))
         side = OpenItem.Side.THEY_OWE if effect in (Effect.GROUP_OUT, Effect.LOAN_OUT) else OpenItem.Side.WE_OWE
         item = add_open_item(document, party, side, lane, amount, operation.name, currency=currency)
+        auto_allocate(item, document)
+    elif effect in BORROW_EFFECTS:
+        # Taken: we owe the lender. Repaid: our debt to it gets smaller, never below zero.
+        # Interest is not a repayment: it is an expense under its own article.
+        if effect == Effect.REPAY:
+            owed = _lane_remaining(party, OpenItem.Lane.LOAN, OpenItem.Side.WE_OWE, currency)
+            if amount > owed:
+                raise ValidationError(
+                    f"Погашение больше долга: мы должны {party.name} {owed:,.2f} {currency}.".replace(",", " ")
+                )
+        side = OpenItem.Side.WE_OWE if effect == Effect.BORROW else OpenItem.Side.THEY_OWE
+        item = add_open_item(document, party, side, OpenItem.Lane.LOAN, amount, operation.name, currency=currency)
         auto_allocate(item, document)
 
 
@@ -509,6 +552,7 @@ def record_money(
         destination_amount=destination_amount if exchange else None,
         allocations=allocations,
         fifo=fifo,
+        sale=sale,
     )
     post_document(
         document,
@@ -695,6 +739,7 @@ def repost_money_document(money, *, actor=None, allocations=None, fifo=False, cu
         destination_amount=money.destination_amount if exchange else None,
         allocations=allocations,
         fifo=fifo,
+        sale=money.sale,
     )
     if actor is not None and document.actor_id is None:
         document.actor = actor
@@ -819,7 +864,8 @@ def update_money(
     """Change a posted money document and post it again under the same number.
 
     Same checks as a new document. A supplier payment closes debts again: the named
-    orders, otherwise the oldest first. A customer payment closes the oldest sales first.
+    orders, otherwise the oldest first. A customer payment closes its own sale first (when it was
+    taken with one), then the oldest sales.
     """
     from apps.core.posting import unpost_document
 

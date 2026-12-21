@@ -81,6 +81,7 @@ BLOCKS = [
                 "items": [("sale_list", "Продажи и отгрузки"), ("customer_debts", "Покупатели и долги")],
                 "create": [("sale_create", "Продажа")],
             },
+            {"label": "Отчёты", "items": [("report_sales", "Продажи")]},
         ],
     },
     {
@@ -93,6 +94,7 @@ BLOCKS = [
                 "items": [("stock_list", "Остатки"), ("move_list", "Движения"), ("receipt_list", "Приёмки")],
                 "create": [("receipt_create", "Приёмка")],
             },
+            {"label": "Отчёты", "items": [("report_stock", "Движение запасов")]},
         ],
     },
     {
@@ -138,7 +140,7 @@ BLOCKS = [
             },
             {
                 "label": "Отчёты",
-                "items": [("report_cashflow", "Движение денег"), ("report_money", "Остатки денег")],
+                "items": [("report_cashflow", "Денежный поток"), ("report_money", "Остатки денег"), ("report_debtors", "Дебиторы")],
             },
         ],
     },
@@ -147,7 +149,9 @@ BLOCKS = [
         "label": "Отчёты",
         "icon": "chart",
         "groups": [
-            {"label": "Деньги", "items": [("report_cashflow", "Движение денег"), ("report_money", "Остатки денег")]},
+            {"label": "Деньги", "items": [("report_cashflow", "Денежный поток"), ("report_money", "Остатки денег")]},
+            {"label": "Расчёты", "items": [("report_debtors", "Дебиторы"), ("customer_debts", "Покупатели и долги")]},
+            {"label": "Продажи и склад", "items": [("report_sales", "Продажи"), ("report_stock", "Движение запасов")]},
             {
                 "label": "Закупки",
                 "items": [
@@ -156,7 +160,6 @@ BLOCKS = [
                     ("report_suppliers", "Долги поставщикам"),
                 ],
             },
-            {"label": "Продажи", "items": [("customer_debts", "Покупатели и долги")]},
         ],
     },
     {

@@ -1,0 +1,5 @@
+{% load ui_format %}
+<div class="ml-auto flex flex-wrap items-end gap-2 print:hidden">
+  <button type="button" class="btn-ghost" onclick="window.print()">{% icon "print" "h-4 w-4" %}Печать</button>
+  <a class="btn-ghost" href="?{{ export_query }}">{% icon "download" "h-4 w-4" %}Excel</a>
+</div>

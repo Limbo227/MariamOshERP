@@ -1,4 +1,4 @@
-"""Кассир: статьи по группам, передачи в наши предприятия, займы, прочие поступления, журналы и движение денег."""
+"""Кассир: статьи по группам, передачи в наши предприятия, займы, прочие поступления, журналы и денежный поток."""
 
 from datetime import date
 from decimal import Decimal
@@ -29,6 +29,7 @@ from apps.finance.services import (
     record_money,
     update_money,
 )
+from apps.inventory.models import Product, ProductCategory
 from apps.ui.access import ensure_boss_group
 
 pytestmark = pytest.mark.django_db
@@ -157,6 +158,41 @@ def test_the_report_keeps_the_owner_apart_and_adds_up(desk):
     assert report["opening"] == D("1000000")
     assert report["closing"] == money_balance(desk.cash)
     assert report["opening"] + report["total_in"] - report["total_out"] == report["closing"]
+
+
+def test_the_report_tells_money_taken_with_a_sale_from_debt_paid_later(desk):
+    from apps.sales.models import Sale
+    from apps.sales.services import record_sale
+
+    flour = Product.objects.create(
+        sku="F-50", name="Мука 50 кг", category=ProductCategory.objects.get(code="FLOUR"), unit="BAG", unit_weight_kg=D("50")
+    )
+    sale = record_sale(customer=desk.customer, effective_date=DAY, lines=[{"product": flour, "quantity": "10", "price": "1350"}])
+    money(desk, "receive-customer", "13500", party=desk.customer, sale=Sale.objects.get(pk=sale.pk))
+    money(desk, "receive-customer", "70000", party=desk.customer)
+    report = cash_flow([desk.cash], START, DAY)
+    customers = next(section for section in report["money_in"] if section["key"] == "customers")
+    assert [(line["label"], line["amount"]) for line in customers["lines"]] == [
+        ("Оплата при продаже", D("13500")),
+        ("Погашение долга и авансы", D("70000")),
+    ]
+    assert [(child["label"], child["amount"]) for child in customers["lines"][1]["children"]] == [
+        (desk.customer.name, D("70000"))
+    ]
+
+
+def test_the_money_report_puts_every_month_beside_the_total(desk):
+    from datetime import timedelta
+
+    from apps.finance.cashflow import cash_flow_by_month
+
+    money(desk, "expense", "15000", expense_category=article("FUEL"))
+    report = cash_flow_by_month([desk.cash], START - timedelta(days=40), DAY)
+    assert len(report["months"]) >= 2
+    fuel = next(section for section in report["money_out"] if section["key"] == "expenses")
+    assert sum(fuel["months"]) == fuel["total"] == D("15000")
+    assert report["month_opening"][0] == report["opening"]
+    assert report["month_closing"][-1] == report["closing"]
 
 
 def test_an_expense_reported_from_accountable_money_moves_to_its_article(desk):

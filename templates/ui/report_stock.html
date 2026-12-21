@@ -1,0 +1,78 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Движение запасов{% endblock %}
+{% block breadcrumb %}Отчёты / Движение запасов{% endblock %}
+{% block heading %}Движение запасов{% endblock %}
+{% block content %}
+  {% include "ui/_report_tabs.html" %}
+  <form method="get" class="mb-4 flex flex-wrap items-end gap-2 print:hidden">
+    <label class="text-sm">С<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|date:'d/m/Y' }}" class="field-input w-36"></label>
+    <label class="text-sm">По<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|date:'d/m/Y' }}" class="field-input w-36"></label>
+    <label class="text-sm">Склад
+      <select name="warehouse" class="field-input w-44">
+        <option value="">Все</option>
+        {% for item in warehouses %}<option value="{{ item.pk }}" {% if item == warehouse %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="text-sm">Группа
+      <select name="category" class="field-input w-44">
+        <option value="">Все</option>
+        {% for item in categories %}<option value="{{ item.pk }}" {% if item == category %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="text-sm">Номенклатура
+      <select name="product" class="field-input w-56">
+        <option value="">Вся</option>
+        {% for item in products %}<option value="{{ item.pk }}" {% if item == product %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="text-sm">Контрагент
+      <select name="party" class="field-input w-56">
+        <option value="">Все</option>
+        {% for item in parties %}<option value="{{ item.pk }}" {% if item == party %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn-ghost">Показать</button>
+    {% if warehouse or category or product or party %}<a href="?date_from={{ date_from|date:'Y-m-d' }}&amp;date_to={{ date_to|date:'Y-m-d' }}" class="btn-ghost">Сбросить</a>{% endif %}
+    {% include "ui/_report_actions.html" %}
+  </form>
+  <p class="mb-3 text-sm text-slate-600">
+    {{ date_from|date:"d/m/Y" }} — {{ date_to|date:"d/m/Y" }}{% if party %} · только приход от {{ party.name }} и отгрузки ему{% endif %}
+  </p>
+  <div class="card overflow-x-auto">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Склад / номенклатура</th>
+          <th>Ед.</th>
+          <th class="text-right">На {{ date_from|date:"d/m/Y" }}</th>
+          <th class="text-right">Приход</th>
+          <th class="text-right">Расход</th>
+          <th class="text-right">На {{ date_to|date:"d/m/Y" }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for store in stores %}
+          <tr class="bg-slate-100 font-semibold"><td colspan="6">{{ store.name }}</td></tr>
+          {% for line in store.lines %}
+            <tr>
+              <td class="pl-8"><a class="underline decoration-slate-300" href="{{ line.url }}">{{ line.name }}</a></td>
+              <td>{{ line.unit_label }}</td>
+              <td class="text-right tabular-nums">{% if not party %}{{ line.opening|qty }}{% endif %}</td>
+              <td class="text-right tabular-nums">{% if line.incoming %}{{ line.incoming|qty }}{% endif %}</td>
+              <td class="text-right tabular-nums">{% if line.outgoing %}{{ line.outgoing|qty }}{% endif %}</td>
+              <td class="text-right font-semibold tabular-nums {% if not party and line.closing < 0 %}text-red-700{% endif %}">{% if not party %}{{ line.closing|qty }}{% endif %}</td>
+            </tr>
+          {% endfor %}
+        {% empty %}
+          <tr><td colspan="6" class="px-3 py-10 text-center text-slate-500">Остатков и движений нет.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="mt-4 max-w-3xl text-sm text-slate-600">
+    Количество — в единицах товара. Начало плюс приход минус расход равно концу. Отмена документа уменьшает его колонку: отменённый приход вычитается из прихода.
+    Нажмите на товар — откроются его движения на этом складе.
+    {% if party %}С выбранным контрагентом остатки не показаны: остаток склада не принадлежит контрагенту.{% endif %}
+  </p>
+{% endblock %}

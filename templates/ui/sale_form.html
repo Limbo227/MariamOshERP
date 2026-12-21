@@ -7,9 +7,9 @@
   {% if sale %}
     {% url 'sale_list' as close_url %}
     {% if locked %}
-      {% include "ui/_doc_bar.html" with form_id="" state=state print_url=print_url close_url=close_url note=locked %}
+      {% include "ui/_doc_bar.html" with form_id="" state=state print_url=print_url related_url=related_url close_url=close_url note=locked %}
     {% else %}
-      {% include "ui/_doc_bar.html" with form_id="sale-form" state=state print_url=print_url close_url=close_url post_confirm="Провести продажу заново? Старая отгрузка и оплата этой продажи заменятся новыми." %}
+      {% include "ui/_doc_bar.html" with form_id="sale-form" state=state print_url=print_url related_url=related_url close_url=close_url post_confirm="Провести продажу заново? Старая отгрузка и оплата этой продажи заменятся новыми." %}
     {% endif %}
   {% else %}
     <p class="mb-4 max-w-3xl text-sm text-slate-600">Одна запись: товар уходит со склада, оплата — в кассу, остаток — в долг покупателя. Товар пишите и выбирайте из подсказок; цена подставится по последней продаже, её можно изменить.</p>

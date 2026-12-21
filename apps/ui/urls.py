@@ -1,4 +1,5 @@
 from apps.ui import (
+    analysis,
     buying,
     cashdesk,
     cashier,
@@ -19,6 +20,7 @@ from apps.ui import (
 from apps.ui.roles import (
     BANK,
     CASH,
+    DEBTS,
     DIRECTORIES,
     EVERYONE,
     LAB,
@@ -115,6 +117,7 @@ urlpatterns = [
     page(CORE, SALES, "sales/customer/", selling.sale_customer, name="sale_customer"),
     page(CORE, SALES, "sales/customers/", cashdesk.customer_debts, name="customer_debts"),
     page(CORE, SALES, "sales/<int:pk>/", selling.sale_detail, name="sale_detail"),
+    page(CORE, SALES, "sales/<int:pk>/related/", selling.sale_related, name="sale_related"),
     page(CORE, SALES, "sales/<int:pk>/print/", selling.sale_print, name="sale_print"),
     page(CORE, SALES, "sales/<int:pk>/delete/", selling.sale_delete, name="sale_delete"),
     page(CORE, STOCK, "stock/", stock.stock_list, name="stock_list"),
@@ -153,6 +156,7 @@ urlpatterns = [
     page(CORE, BANK, "finance/convert/", money.convert_create, name="convert_create"),
     page(CORE, MONEY, "finance/expenses/new/", money.expense_create, name="expense_create"),
     page(CORE, MONEY, "finance/documents/<int:pk>/", money.money_detail, name="money_detail"),
+    page(CORE, MONEY, "finance/documents/<int:pk>/related/", money.money_related, name="money_related"),
     page(CORE, MONEY, "finance/documents/<int:pk>/reverse/", money.money_reverse, name="money_reverse"),
     page(CORE, MONEY, "finance/documents/<int:pk>/delete/", money.money_delete, name="money_delete"),
     page(CORE, DIRECTORIES, "directories/", directories.directory_home, name="directory_home"),
@@ -185,4 +189,8 @@ urlpatterns = [
     page(CORE, PURCHASE, "reports/suppliers/", reports.report_suppliers, name="report_suppliers"),
     page(CORE, MONEY, "reports/money/", reports.report_money, name="report_money"),
     page(CORE, MONEY, "reports/cashflow/", cashier.report_cashflow, name="report_cashflow"),
+    page(CORE, SALES, "reports/sales/", analysis.report_sales, name="report_sales"),
+    page(CORE, DEBTS, "reports/debtors/", analysis.report_debtors, name="report_debtors"),
+    page(CORE, DEBTS, "reports/debtors/<int:pk>/", analysis.report_debtor, name="report_debtor"),
+    page(CORE, STOCK, "reports/stock/", analysis.report_stock, name="report_stock"),
 ]

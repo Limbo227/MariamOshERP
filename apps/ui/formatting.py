@@ -3,11 +3,14 @@ from apps.inventory.models import Product
 
 
 def format_money(value):
+    """1380 → «1 380», 1380.5 → «1 380,50»: a whole sum or price is shown without «,00»."""
     if value is None or value == "":
         return "—"
     amount = q_money(value)
     sign = "−" if amount < 0 else ""
     text = f"{abs(amount):,.2f}".replace(",", " ").replace(".", ",")
+    if text.endswith(",00"):
+        text = text[:-3]
     return f"{sign}{text}"
 
 

@@ -1,0 +1,78 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Дебиторы{% endblock %}
+{% block breadcrumb %}Отчёты / Дебиторы{% endblock %}
+{% block heading %}Дебиторы и кредиторы{% endblock %}
+{% block content %}
+  {% include "ui/_report_tabs.html" %}
+  <nav class="mb-3 flex flex-wrap gap-1 print:hidden" aria-label="Кто">
+    {% for item in tabs %}
+      <a href="?{{ item.query }}" class="rounded-md px-3 py-1.5 text-sm no-underline {% if item.key == tab %}bg-teal-brand text-white{% else %}bg-slate-100 text-slate-700 hover:bg-slate-200{% endif %}">{{ item.label }} <span class="ml-1 opacity-70">{{ item.count }}</span></a>
+    {% endfor %}
+  </nav>
+  <form method="get" class="mb-4 flex flex-wrap items-end gap-2 print:hidden">
+    {% if tab != "all" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+    <label class="text-sm">С<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|date:'d/m/Y' }}" class="field-input w-36"></label>
+    <label class="text-sm">По<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|date:'d/m/Y' }}" class="field-input w-36"></label>
+    <label class="text-sm">Контрагент<input type="search" name="q" value="{{ q }}" placeholder="Часть названия" class="field-input w-56"></label>
+    <label class="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" name="only" value="open" {% if only_open %}checked{% endif %}>Только с долгом на конец</label>
+    <button class="btn-ghost">Показать</button>
+    {% include "ui/_report_actions.html" %}
+  </form>
+  <p class="mb-3 text-sm text-slate-600">{{ date_from|date:"d/m/Y" }} — {{ date_to|date:"d/m/Y" }}. Плюс — нам должны, минус — мы должны.</p>
+  <div class="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="card p-4"><span class="text-sm text-slate-500">Нам должны на {{ date_to|date:"d/m/Y" }}</span><p class="mt-1 text-xl font-semibold tabular-nums text-emerald-700">{{ owed_to_us|money }} сом</p></div>
+    <div class="card p-4"><span class="text-sm text-slate-500">Мы должны на {{ date_to|date:"d/m/Y" }}</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ we_owe|money }} сом</p></div>
+  </div>
+  <div class="card overflow-x-auto">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Контрагент</th>
+          <th class="text-right">На {{ date_from|date:"d/m/Y" }}</th>
+          <th class="text-right">За товар</th>
+          <th class="text-right">Передали деньги</th>
+          <th class="text-right">Получили деньги</th>
+          {% if with_other %}<th class="text-right">Прочее</th>{% endif %}
+          <th class="text-right">На {{ date_to|date:"d/m/Y" }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in lines %}
+          <tr>
+            <td><a class="underline decoration-slate-300" href="{{ line.url }}">{{ line.party.name }}</a>{% if line.currency != "KGS" %} <span class="badge badge-accent">{{ line.currency }}</span>{% endif %}</td>
+            <td class="text-right tabular-nums">{% if line.opening %}{{ line.opening|money }}{% endif %}</td>
+            <td class="text-right tabular-nums">{% if line.goods %}{{ line.goods|money }}{% endif %}</td>
+            <td class="text-right tabular-nums">{% if line.given %}{{ line.given|money }}{% endif %}</td>
+            <td class="text-right tabular-nums">{% if line.received %}{{ line.received|money }}{% endif %}</td>
+            {% if with_other %}<td class="text-right tabular-nums">{% if line.other %}{{ line.other|money }}{% endif %}</td>{% endif %}
+            <td class="text-right font-semibold tabular-nums {% if line.closing > 0 %}text-emerald-700{% endif %}">{{ line.closing|money }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="px-3 py-10 text-center text-slate-500">Долгов и движений нет.</td></tr>
+        {% endfor %}
+      </tbody>
+      {% if lines %}
+        <tfoot>
+          {% for total in totals %}
+            <tr class="border-t-2 border-slate-300 bg-slate-100 font-semibold">
+              <td>Итого{% if totals|length > 1 or total.currency != "KGS" %}, {{ total.currency }}{% endif %}</td>
+              <td class="text-right tabular-nums">{{ total.opening|money }}</td>
+              <td class="text-right tabular-nums">{{ total.goods|money }}</td>
+              <td class="text-right tabular-nums">{{ total.given|money }}</td>
+              <td class="text-right tabular-nums">{{ total.received|money }}</td>
+              {% if with_other %}<td class="text-right tabular-nums">{{ total.other|money }}</td>{% endif %}
+              <td class="text-right tabular-nums">{{ total.closing|money }}</td>
+            </tr>
+          {% endfor %}
+        </tfoot>
+      {% endif %}
+    </table>
+  </div>
+  <p class="mt-4 max-w-3xl text-sm text-slate-600">
+    На вкладке «Все» одна строка — один контрагент со всеми его расчётами. На вкладках «Покупатели», «Поставщики» и «Займы» — только этот расчёт: заём покупателя виден в «Займах», а не в его долге за товар.
+    Предприятие группы — одной строкой со всеми расчётами на своей вкладке. «За товар»: плюс — мы продали или отгрузили, минус — нам поставили.
+    «Передали деньги» — мы заплатили или вернули, «Получили деньги» — нам заплатили. «Прочее» — остатки, введённые позже, и зачёты.
+    Отменённый документ остаётся в своей колонке вместе с отменой. Нажмите на контрагента — откроется акт сверки.
+  </p>
+{% endblock %}

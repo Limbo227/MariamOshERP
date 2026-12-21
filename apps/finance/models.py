@@ -65,6 +65,8 @@ class CashOperation(models.Model):
         LOAN_IN = "LOAN_IN", "Возврат займа"
         LOAN_WITHHOLD = "LOAN_WITHHOLD", "Удержание займа из зарплаты"
         INCOME = "INCOME", "Прочее поступление"
+        BORROW = "BORROW", "Получение кредита или займа"
+        REPAY = "REPAY", "Погашение кредита или займа"
 
     # Operations the program posts by their code. They can be renamed; nothing else changes.
     SYSTEM = {
@@ -85,6 +87,8 @@ class CashOperation(models.Model):
         "loan-return": "возврат займа",
         "loan-withhold": "удержание займа из зарплаты",
         "income": "прочее поступление по статье",
+        "loan-take": "получение кредита или займа",
+        "loan-repay": "погашение кредита или займа",
     }
 
     code = models.SlugField("Код", unique=True)
@@ -115,6 +119,8 @@ class CashOperation(models.Model):
                         "LOAN_IN",
                         "LOAN_WITHHOLD",
                         "INCOME",
+                        "BORROW",
+                        "REPAY",
                     ]
                 ),
                 name="operation_effect",
@@ -174,6 +180,7 @@ MONEY_OUT_EFFECTS = (
     CashOperation.Effect.ACCOUNTABLE,
     CashOperation.Effect.GROUP_OUT,
     CashOperation.Effect.LOAN_OUT,
+    CashOperation.Effect.REPAY,
 )
 MONEY_IN_EFFECTS = (
     CashOperation.Effect.RECEIVE_FROM_PARTY,
@@ -181,9 +188,12 @@ MONEY_IN_EFFECTS = (
     CashOperation.Effect.GROUP_IN,
     CashOperation.Effect.LOAN_IN,
     CashOperation.Effect.INCOME,
+    CashOperation.Effect.BORROW,
 )
 GROUP_EFFECTS = (CashOperation.Effect.GROUP_OUT, CashOperation.Effect.GROUP_IN)
 LOAN_EFFECTS = (CashOperation.Effect.LOAN_OUT, CashOperation.Effect.LOAN_IN, CashOperation.Effect.LOAN_WITHHOLD)
+# A credit or a loan we take: the lender stands in the loans lane, and we owe it.
+BORROW_EFFECTS = (CashOperation.Effect.BORROW, CashOperation.Effect.REPAY)
 
 
 class ExpenseGroup(models.Model):
@@ -344,7 +354,13 @@ class MoneyDocument(models.Model):
                 raise ValidationError("Оплата продажи принимается от её покупателя.")
         if self.shipment_id and self.order_id and self.shipment.order_id != self.order_id:
             raise ValidationError("Поставка относится к другой спецификации.")
-        party_effects = (CashOperation.Effect.PAY_PARTY, CashOperation.Effect.RECEIVE_FROM_PARTY, *GROUP_EFFECTS, *LOAN_EFFECTS)
+        party_effects = (
+            CashOperation.Effect.PAY_PARTY,
+            CashOperation.Effect.RECEIVE_FROM_PARTY,
+            *GROUP_EFFECTS,
+            *LOAN_EFFECTS,
+            *BORROW_EFFECTS,
+        )
         if effect in party_effects and not self.party_id:
             raise ValidationError("Укажите контрагента.")
         if effect in GROUP_EFFECTS and not self.party.is_group:

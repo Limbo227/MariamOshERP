@@ -29,6 +29,7 @@ from apps.finance.services import (
     update_money,
 )
 from apps.procurement.models import PurchaseOrder, Shipment
+from apps.ui import related
 from apps.ui.access import (
     default_account,
     fit_accounts,
@@ -916,7 +917,26 @@ def money_detail(request, pk):
             "state": "cancelled" if reversal is not None else "posted",
             "doc_menu": doc_menu,
             "show_cancel": request.GET.get("cancel") == "1" and reversal is None and not money.sale_id,
+            "related_url": reverse("money_related", args=[money.pk]),
         },
+    )
+
+
+@erp_page
+def money_related(request, pk):
+    """«Связанные документы» of money: the sale it was taken with and the debts it closed."""
+    money = get_object_or_404(
+        MoneyDocument.objects.select_related("document", "operation", "account", "counter_account", "party", "sale__document", "sale__customer"),
+        pk=pk,
+    )
+    if not may_handle_money(request.user, money):
+        return forbidden(request, _money_side(money))
+    return related.related_page(
+        request,
+        money.document,
+        f"{money.operation.name} {money.document.number}",
+        reverse("money_detail", args=[money.pk]),
+        related.money_documents(money),
     )
 
 
