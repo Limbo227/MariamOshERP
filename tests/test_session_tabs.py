@@ -24,7 +24,8 @@ def test_the_workplace_opens_at_the_root_with_home_pinned(boss):
     response = boss.get("/", **ON_ITS_OWN)
     html = response.content.decode()
     assert response.status_code == 200
-    assert 'id="ws"' in html and 'data-home="/home/"' in html and 'data-limit="10"' in html
+    assert 'id="ws"' in html and 'data-home="/home/"' in html
+    assert 'data-limit="15"' in html and 'data-live="8"' in html
     assert "js/workspace.js" in html
     assert reverse("dashboard") == "/home/"
     assert boss.get(reverse("dashboard")).status_code == 200
@@ -73,10 +74,13 @@ def test_only_this_site_may_frame_the_pages(boss):
 
 
 def test_every_menu_page_opens_in_a_tab(boss):
-    from apps.ui.navigation import SECTIONS
+    from apps.ui.navigation import BLOCKS
+    from apps.ui.sections import page_enabled
 
-    for section in SECTIONS:
-        for name, _label in section["items"] + section.get("create", []):
+    for block in BLOCKS:
+        for name, _label in [link for group in block["groups"] for link in group["items"] + group.get("create", [])]:
+            if not page_enabled(name):
+                continue
             response = boss.get(reverse(name), **IN_TAB)
             assert response.status_code == 200, name
             assert "<aside" not in response.content.decode(), name

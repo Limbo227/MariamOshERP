@@ -1,6 +1,6 @@
 {% extends "ui/shell.html" %}
 {% load ui_format %}
-{% block title %}{{ account.name }} — Мариам-Ош ERP{% endblock %}
+{% block title %}{{ account.name }}{% endblock %}
 {% block breadcrumb %}Справочники / {% if account.kind == "BANK" %}Банк{% else %}Касса{% endif %}{% endblock %}
 {% block heading %}{{ account.name }}{% endblock %}
 {% block content %}

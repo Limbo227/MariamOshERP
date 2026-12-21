@@ -59,6 +59,14 @@ class CashOperation(models.Model):
         ACCOUNTABLE = "ACCOUNTABLE", "Выдача под отчёт"
         ACCOUNTABLE_RETURN = "ACCOUNTABLE_RETURN", "Возврат подотчёта"
         SHIPMENT_EXPENSE = "SHIPMENT_EXPENSE", "Расход по поставке"
+        GROUP_OUT = "GROUP_OUT", "Передача предприятию группы"
+        GROUP_IN = "GROUP_IN", "Поступление от предприятия группы"
+        LOAN_OUT = "LOAN_OUT", "Выдача займа"
+        LOAN_IN = "LOAN_IN", "Возврат займа"
+        LOAN_WITHHOLD = "LOAN_WITHHOLD", "Удержание займа из зарплаты"
+        INCOME = "INCOME", "Прочее поступление"
+        BORROW = "BORROW", "Получение кредита или займа"
+        REPAY = "REPAY", "Погашение кредита или займа"
 
     # Operations the program posts by their code. They can be renamed; nothing else changes.
     SYSTEM = {
@@ -72,6 +80,15 @@ class CashOperation(models.Model):
         "deposit-to-bank": "взнос наличных в банк",
         "withdraw-from-bank": "снятие из банка в кассу",
         "transfer-bank": "перевод между банковскими счетами",
+        "transfer-cash": "перемещение между кассами",
+        "group-out": "передача предприятию группы",
+        "group-in": "поступление от предприятия группы",
+        "loan-give": "выдача займа",
+        "loan-return": "возврат займа",
+        "loan-withhold": "удержание займа из зарплаты",
+        "income": "прочее поступление по статье",
+        "loan-take": "получение кредита или займа",
+        "loan-repay": "погашение кредита или займа",
     }
 
     code = models.SlugField("Код", unique=True)
@@ -96,6 +113,14 @@ class CashOperation(models.Model):
                         "ACCOUNTABLE",
                         "ACCOUNTABLE_RETURN",
                         "SHIPMENT_EXPENSE",
+                        "GROUP_OUT",
+                        "GROUP_IN",
+                        "LOAN_OUT",
+                        "LOAN_IN",
+                        "LOAN_WITHHOLD",
+                        "INCOME",
+                        "BORROW",
+                        "REPAY",
                     ]
                 ),
                 name="operation_effect",
@@ -146,17 +171,85 @@ class CashOperation(models.Model):
         return self.name
 
 
+# Where the money goes for each kind of operation. A transfer or a conversion moves it out of one
+# account and into another; a withholding from salary moves no money at all.
+MONEY_OUT_EFFECTS = (
+    CashOperation.Effect.PAY_PARTY,
+    CashOperation.Effect.PAY_EXPENSE,
+    CashOperation.Effect.SHIPMENT_EXPENSE,
+    CashOperation.Effect.ACCOUNTABLE,
+    CashOperation.Effect.GROUP_OUT,
+    CashOperation.Effect.LOAN_OUT,
+    CashOperation.Effect.REPAY,
+)
+MONEY_IN_EFFECTS = (
+    CashOperation.Effect.RECEIVE_FROM_PARTY,
+    CashOperation.Effect.ACCOUNTABLE_RETURN,
+    CashOperation.Effect.GROUP_IN,
+    CashOperation.Effect.LOAN_IN,
+    CashOperation.Effect.INCOME,
+    CashOperation.Effect.BORROW,
+)
+GROUP_EFFECTS = (CashOperation.Effect.GROUP_OUT, CashOperation.Effect.GROUP_IN)
+LOAN_EFFECTS = (CashOperation.Effect.LOAN_OUT, CashOperation.Effect.LOAN_IN, CashOperation.Effect.LOAN_WITHHOLD)
+# A credit or a loan we take: the lender stands in the loans lane, and we owe it.
+BORROW_EFFECTS = (CashOperation.Effect.BORROW, CashOperation.Effect.REPAY)
+
+
+class ExpenseGroup(models.Model):
+    """A group of articles and the part of the money report it falls in.
+
+    The list is the same in every company: apps.finance.reference_data.
+    """
+
+    class Section(models.TextChoices):
+        OPERATING = "OPERATING", "Расходы предприятия"
+        INVESTMENT = "INVESTMENT", "Вложения"
+        OWNER = "OWNER", "Собственник"
+        INCOME = "INCOME", "Прочие поступления"
+
+    code = models.SlugField("Код", unique=True)
+    name = models.CharField("Название", max_length=80)
+    section = models.CharField("Раздел", max_length=12, choices=Section.choices)
+    position = models.PositiveSmallIntegerField("Порядок", default=0)
+
+    class Meta:
+        db_table = "expense_group"
+        ordering = ["position", "name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(section__in=["OPERATING", "INVESTMENT", "OWNER", "INCOME"]),
+                name="expense_group_section",
+            ),
+        ]
+        verbose_name = "Группа статей"
+        verbose_name_plural = "Группы статей"
+
+    def __str__(self):
+        return self.name
+
+
 class ExpenseCategory(models.Model):
+    """An article: what the money was spent on, or where other money came from. It never changes a posting."""
+
     name = models.CharField("Название", max_length=120)
     code = models.CharField("Код", max_length=40, unique=True)
+    group = models.ForeignKey(
+        ExpenseGroup, null=True, blank=True, on_delete=models.PROTECT, related_name="articles", verbose_name="Группа"
+    )
     description = models.TextField("Описание", blank=True)
     active = models.BooleanField("Действует", default=True)
 
     class Meta:
         db_table = "expense_category"
         ordering = ["name"]
-        verbose_name = "Статья расхода"
-        verbose_name_plural = "Статьи расходов"
+        verbose_name = "Статья"
+        verbose_name_plural = "Статьи"
+
+    @property
+    def is_income(self):
+        """An article of money coming in («Прочие поступления»), not of money spent."""
+        return self.group_id is not None and self.group.section == ExpenseGroup.Section.INCOME
 
     def __str__(self):
         return self.name
@@ -261,8 +354,27 @@ class MoneyDocument(models.Model):
                 raise ValidationError("Оплата продажи принимается от её покупателя.")
         if self.shipment_id and self.order_id and self.shipment.order_id != self.order_id:
             raise ValidationError("Поставка относится к другой спецификации.")
-        if effect in (CashOperation.Effect.PAY_PARTY, CashOperation.Effect.RECEIVE_FROM_PARTY) and not self.party_id:
+        party_effects = (
+            CashOperation.Effect.PAY_PARTY,
+            CashOperation.Effect.RECEIVE_FROM_PARTY,
+            *GROUP_EFFECTS,
+            *LOAN_EFFECTS,
+            *BORROW_EFFECTS,
+        )
+        if effect in party_effects and not self.party_id:
             raise ValidationError("Укажите контрагента.")
+        if effect in GROUP_EFFECTS and not self.party.is_group:
+            raise ValidationError("Передача проводится только предприятию группы.")
+        article = self.expense_category if self.expense_category_id else None
+        if effect == CashOperation.Effect.INCOME:
+            if self.party_id:
+                raise ValidationError("Прочее поступление не относится к контрагенту. Укажите, от кого, в поле «От кого».")
+            if article is None or not article.is_income:
+                raise ValidationError("Укажите статью поступления.")
+        elif article is not None and article.is_income:
+            raise ValidationError(f"«{article.name}» — статья поступления, расход по ней не проводится.")
+        if effect == CashOperation.Effect.LOAN_WITHHOLD and article is None:
+            raise ValidationError("Укажите статью, по которой удержание входит в расходы: обычно «Зарплата».")
         if self.operation.source_kind and self.account_id and self.account.kind != self.operation.source_kind:
             raise ValidationError("Эта операция проводится с другого типа счёта.")
         if self.operation.destination_kind and self.counter_account_id and self.counter_account.kind != self.operation.destination_kind:
@@ -312,6 +424,8 @@ class OpeningPartyLine(FrozenLine):
     class Lane(models.TextChoices):
         PAYABLE = "PAYABLE", "Расчёты с поставщиком"
         RECEIVABLE = "RECEIVABLE", "Расчёты с покупателем"
+        GROUP = "GROUP", "Расчёты с предприятием группы"
+        LOAN = "LOAN", "Займы"
 
     opening = models.ForeignKey("core.OpeningBalance", on_delete=models.PROTECT, related_name="party_lines")
     party = models.ForeignKey("core.Party", on_delete=models.PROTECT, related_name="opening_lines")
@@ -325,7 +439,9 @@ class OpeningPartyLine(FrozenLine):
         constraints = [
             models.CheckConstraint(condition=Q(amount__gt=0), name="opening_party_amount"),
             models.CheckConstraint(condition=Q(side__in=["WE_OWE", "THEY_OWE"]), name="opening_party_side"),
-            models.CheckConstraint(condition=Q(lane__in=["PAYABLE", "RECEIVABLE"]), name="opening_party_lane"),
+            models.CheckConstraint(
+                condition=Q(lane__in=["PAYABLE", "RECEIVABLE", "GROUP", "LOAN"]), name="opening_party_lane"
+            ),
             models.CheckConstraint(condition=Q(currency__in=["KGS", "RUB", "USD", "KZT"]), name="opening_party_currency"),
         ]
         verbose_name = "Начальный долг"
@@ -361,6 +477,8 @@ class OpenItem(LedgerRow):
         PAYABLE = "PAYABLE", "Расчёты с поставщиком"
         RECEIVABLE = "RECEIVABLE", "Расчёты с покупателем"
         ACCOUNTABLE = "ACCOUNTABLE", "Подотчёт"
+        GROUP = "GROUP", "Расчёты с предприятием группы"
+        LOAN = "LOAN", "Займы"
 
     document = models.ForeignKey("core.Document", on_delete=models.PROTECT, related_name="open_items")
     party = models.ForeignKey("core.Party", on_delete=models.PROTECT, related_name="open_items")
@@ -385,7 +503,7 @@ class OpenItem(LedgerRow):
             models.CheckConstraint(condition=Q(amount__gt=0), name="open_item_amount"),
             models.CheckConstraint(condition=Q(side__in=["WE_OWE", "THEY_OWE"]), name="open_item_side"),
             models.CheckConstraint(
-                condition=Q(lane__in=["PAYABLE", "RECEIVABLE", "ACCOUNTABLE"]),
+                condition=Q(lane__in=["PAYABLE", "RECEIVABLE", "ACCOUNTABLE", "GROUP", "LOAN"]),
                 name="open_item_lane",
             ),
             models.CheckConstraint(condition=Q(currency__in=["KGS", "RUB", "USD", "KZT"]), name="open_item_currency"),

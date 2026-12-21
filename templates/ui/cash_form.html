@@ -1,6 +1,6 @@
 {% extends "ui/shell.html" %}
 {% load ui_format %}
-{% block title %}{{ heading }} — Мариам-Ош ERP{% endblock %}
+{% block title %}{{ heading }}{% endblock %}
 {% block breadcrumb %}Финансы / {{ heading }}{% endblock %}
 {% block heading %}{{ heading }}{% endblock %}
 {% block content %}
@@ -11,7 +11,7 @@
     {% include "ui/_form_fields.html" %}
     <div class="flex flex-wrap gap-2">
       <button class="btn-primary" data-confirm="{{ button }}?">{% icon "check" "h-4 w-4" %}{{ button }}</button>
-      <a class="btn-ghost" href="{% url 'accountable_list' %}">Отмена</a>
+      <a class="btn-ghost" href="{% if cancel_url %}{{ cancel_url }}{% else %}{% url 'accountable_list' %}{% endif %}">Отмена</a>
     </div>
   </form>
 {% endblock %}

@@ -1,0 +1,86 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}{{ heading }}{% endblock %}
+{% block breadcrumb %}Финансы / {{ heading }}{% endblock %}
+{% block heading %}{{ heading }}{% endblock %}
+{% block content %}
+  {% include "ui/_finance_tabs.html" %}
+  <div class="mb-4 flex flex-wrap items-end justify-between gap-3 print:hidden">
+    <form method="get" class="flex flex-wrap items-end gap-2">
+      <label class="text-sm">Касса или счёт
+        <select name="account" class="field-input w-56" onchange="this.form.submit()">
+          {% for value, label in choices %}<option value="{{ value }}" {% if value == scope %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">С
+        <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|date:'d/m/Y' }}" class="field-input w-32">
+      </label>
+      <label class="text-sm">По
+        <input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|date:'d/m/Y' }}" class="field-input w-32">
+      </label>
+      <label class="text-sm">Поиск
+        <input type="search" name="q" value="{{ q }}" placeholder="кому, статья, комментарий" class="field-input w-48">
+      </label>
+      {% for name, value in keep %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+      {% include "ui/_cancelled_toggle.html" %}
+      <button class="btn-ghost">Показать</button>
+    </form>
+    <div class="flex flex-wrap gap-2">
+      <details class="row-menu relative inline-block text-left" data-menu data-menu-align="left">
+        <summary class="btn-primary cursor-pointer list-none">{% icon "plus" "h-4 w-4" %}{% if direction == "in" %}Поступление{% else %}Расход{% endif %}</summary>
+        <div class="row-menu-list z-40 min-w-64 overflow-hidden rounded-lg border border-line bg-white py-1 text-sm shadow-lg" role="menu">
+          {% for item in create %}<a href="{{ item.url }}" class="block px-3 py-2 text-ink no-underline hover:bg-slate-50" role="menuitem">{{ item.label }}</a>{% endfor %}
+        </div>
+      </details>
+      <button type="button" class="btn-ghost" onclick="window.print()">{% icon "print" "h-4 w-4" %}Печать</button>
+    </div>
+  </div>
+  <p class="mb-3 text-sm text-slate-600">
+    {% for account in chosen %}{{ account.name }}{% if not forloop.last %}, {% endif %}{% endfor %} ·
+    {% if date_from == date_to %}{{ date_from|date:"d/m/Y" }}{% else %}{{ date_from|date:"d/m/Y" }} — {{ date_to|date:"d/m/Y" }}{% endif %}
+  </p>
+  {% if kinds %}
+    <div class="mb-4 flex flex-wrap gap-2 print:hidden">
+      {% for row in kinds %}
+        <a href="{{ row.url }}" class="rounded-lg border px-3 py-2 text-sm no-underline {% if row.key == kind and not paid %}border-teal-brand bg-teal-50 text-teal-900{% else %}border-line bg-white text-ink hover:bg-slate-50{% endif %}">
+          <span class="block text-xs text-slate-500">{{ row.label }}</span>
+          <span class="font-semibold tabular-nums">{{ row.amount|money }}</span>
+        </a>
+      {% endfor %}
+      {% for row in paid_cards %}
+        <a href="{{ row.url }}" class="rounded-lg border border-dashed px-3 py-2 text-sm no-underline {% if row.key == paid %}border-teal-brand bg-teal-50 text-teal-900{% else %}border-line bg-white text-ink hover:bg-slate-50{% endif %}">
+          <span class="block text-xs text-slate-500">{{ row.label }}</span>
+          <span class="font-semibold tabular-nums">{{ row.amount|money }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% if filter_label %}
+    <p class="mb-3 text-sm">Отбор: <strong>{{ filter_label }}</strong> · <a class="underline" href="{{ clear_url }}">показать всё</a></p>
+  {% endif %}
+  <div class="card overflow-x-auto">
+    <table class="data-table">
+      <thead><tr><th>Дата</th><th>Документ</th><th>{% if direction == "in" %}Что пришло{% else %}На что{% endif %}</th><th>{% if direction == "in" %}От кого{% else %}Кому{% endif %}</th><th>Комментарий</th>{% if chosen|length > 1 %}<th>Касса</th>{% endif %}<th class="text-right">Сумма</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr data-href="{% url 'money_detail' row.money.pk %}" class="{% if row.cancelled or row.is_reversal %}text-slate-400{% endif %}">
+            <td class="whitespace-nowrap">{{ row.date|date:"d/m/Y" }}</td>
+            <td class="whitespace-nowrap"><a class="font-medium text-accent-ink underline {% if row.cancelled %}line-through{% endif %}" href="{% url 'money_detail' row.money.pk %}">{{ row.number }}</a>{% if row.cancelled %} <span class="chip bg-red-100 text-red-800">Отменён</span>{% endif %}</td>
+            <td>{{ row.what }}{% if row.group %} <span class="block text-xs text-slate-500">{{ row.group }}</span>{% endif %}</td>
+            <td>{{ row.who|default:"—" }}</td>
+            <td class="max-w-xs text-slate-600">{{ row.note|truncatechars:80 }}</td>
+            {% if chosen|length > 1 %}<td class="whitespace-nowrap">{{ row.move.account.name }}</td>{% endif %}
+            <td class="text-right tabular-nums">{{ row.amount|money }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="px-3 py-8 text-center text-slate-500">За этот период {% if direction == "in" %}поступлений{% else %}расходов{% endif %} нет.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr class="font-semibold"><td colspan="{% if chosen|length > 1 %}6{% else %}5{% endif %}">Итого: {{ rows|length }} {% if rows|length == 1 %}документ{% else %}док.{% endif %}</td><td class="text-right tabular-nums">{{ total|money }}</td></tr></tfoot>
+    </table>
+  </div>
+  <p class="mt-3 text-sm text-slate-600 print:hidden">
+    {% if direction == "in" %}Деньги, которые пришли в кассу или на счёт. Взнос из другой своей кассы — это перемещение, а не доход.{% else %}Деньги, которые ушли из кассы или со счёта. Расходы предприятия, деньги собственнику, передачи в наши предприятия и займы показаны отдельно.{% endif %}
+    Сводка по статьям — <a class="underline" href="{% url 'report_cashflow' %}?account={{ scope }}&date_from={{ date_from|date:'Y-m-d' }}&date_to={{ date_to|date:'Y-m-d' }}">Денежный поток</a>.
+  </p>
+{% endblock %}

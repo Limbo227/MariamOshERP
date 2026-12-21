@@ -1,0 +1,48 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Акт сверки — {{ party.name }}{% endblock %}
+{% block breadcrumb %}Отчёты / Дебиторы / {{ party.name }}{% endblock %}
+{% block heading %}Акт сверки: {{ party.name }}{% if what %} — {{ what }}{% endif %}{% endblock %}
+{% block content %}
+  {% include "ui/_report_tabs.html" %}
+  <form method="get" class="mb-4 flex flex-wrap items-end gap-2 print:hidden">
+    <input type="hidden" name="currency" value="{{ currency }}">
+    {% if what %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+    <a href="{{ back }}" class="btn-ghost">← Все дебиторы</a>
+    <label class="text-sm">С<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_from" value="{{ date_from|date:'d/m/Y' }}" class="field-input w-36"></label>
+    <label class="text-sm">По<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|date:'d/m/Y' }}" class="field-input w-36"></label>
+    <button class="btn-ghost">Показать</button>
+    {% include "ui/_report_actions.html" %}
+  </form>
+  <p class="mb-3 text-sm text-slate-600">{{ date_from|date:"d/m/Y" }} — {{ date_to|date:"d/m/Y" }}, {{ currency }}. Плюс — {{ party.name }} должен нам, минус — мы должны.</p>
+  <div class="card overflow-x-auto">
+    <table class="data-table">
+      <thead>
+        <tr><th>Дата</th><th>Документ</th><th>Что</th><th class="text-right">Сумма</th><th class="text-right">Остаток</th><th>Комментарий</th></tr>
+      </thead>
+      <tbody>
+        <tr class="bg-slate-100 font-semibold">
+          <td>{{ date_from|date:"d/m/Y" }}</td><td></td><td>На начало</td><td></td>
+          <td class="text-right tabular-nums">{{ opening|money }}</td><td></td>
+        </tr>
+        {% for row in rows %}
+          <tr>
+            <td class="whitespace-nowrap">{{ row.effective_date|date:"d/m/Y" }}</td>
+            <td class="whitespace-nowrap">{% if row.url %}<a class="underline decoration-slate-300" href="{{ row.url }}">{{ row.document__number }}</a>{% else %}{{ row.document__number }}{% endif %}</td>
+            <td>{{ row.column_label }}</td>
+            <td class="text-right tabular-nums">{{ row.signed|money }}</td>
+            <td class="text-right tabular-nums">{{ row.balance|money }}</td>
+            <td class="max-w-md text-slate-600">{{ row.document__note|default:row.memo }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="px-3 py-6 text-center text-slate-500">За период документов нет.</td></tr>
+        {% endfor %}
+        <tr class="border-t-2 border-slate-300 bg-slate-100 font-semibold">
+          <td>{{ date_to|date:"d/m/Y" }}</td><td></td><td>На конец</td><td></td>
+          <td class="text-right tabular-nums {% if closing > 0 %}text-emerald-700{% endif %}">{{ closing|money }}</td>
+          <td>{% if closing > 0 %}{{ party.name }} должен нам{% elif closing < 0 %}Мы должны{% else %}Расчёты закрыты{% endif %}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

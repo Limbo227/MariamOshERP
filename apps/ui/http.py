@@ -65,7 +65,7 @@ CONSTRAINT_TEXT = {
     "purchase_qty": "Количество должно быть больше нуля.",
     "purchase_price": "Цена должна быть больше нуля.",
     "purchase_tolerance": "Допуск не может быть отрицательным.",
-    "party_has_role": "Отметьте поставщика, покупателя или сотрудника.",
+    "party_has_role": "Отметьте поставщика, покупателя, сотрудника или предприятие группы.",
     "overdraft_nonnegative": "Допустимый минус не может быть отрицательным.",
     "location_name": "Такое место уже есть на этом складе.",
     "contract_dates": "Дата окончания не может быть раньше даты договора.",
@@ -148,10 +148,20 @@ def erp_page(view):
         from apps.ui.access import user_can_use_erp
 
         if not user_can_use_erp(request.user):
-            return render(request, "ui/forbidden.html", status=403)
+            return forbidden(request)
         return view(request, *args, **kwargs)
 
     return wrapped
+
+
+def forbidden(request, right=None):
+    """403: no role at all, or the role lacks the right this page needs."""
+    from apps.ui.access import user_roles
+    from apps.ui.roles import RIGHTS, needed
+
+    wanted = [RIGHTS[code] for code in sorted(needed(right)) if code in RIGHTS] if right is not None else []
+    context = {"roles": [role.name for role in user_roles(request.user)], "wanted": wanted}
+    return render(request, "ui/forbidden.html", context, status=403)
 
 
 def remember_list(request, key):

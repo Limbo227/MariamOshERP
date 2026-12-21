@@ -102,6 +102,23 @@ def test_sale_counts_bag_products_in_bags(shop):
     assert party_amount(shop.customer, "receivable", "they_owe", "KGS") == Decimal("6150.00")
 
 
+def test_new_sale_is_closed_first_by_the_customers_advance(shop):
+    from apps.finance.models import CashOperation
+    from apps.finance.services import record_money
+
+    record_money(
+        operation=CashOperation.objects.get(code="receive-customer"),
+        account=shop.cash,
+        amount="5000",
+        effective_date=DAY,
+        party=shop.customer,
+    )
+    assert party_amount(shop.customer, "receivable", "we_owe", "KGS") == Decimal("5000.00")
+    sell_and_ship(customer=shop.customer, effective_date=DAY, lines=[{"product": shop.bagged, "count": "15", "price": "410"}])
+    assert party_amount(shop.customer, "receivable", "we_owe", "KGS") == Decimal("0")
+    assert party_amount(shop.customer, "receivable", "they_owe", "KGS") == Decimal("1150.00")
+
+
 def test_short_stock_names_the_product_and_posts_nothing(shop):
     before = Document.objects.count()
     with pytest.raises(ValidationError) as caught:
@@ -229,6 +246,7 @@ def cashier(client, shop):
     return client
 
 
+@pytest.mark.section("flour")
 def test_production_screen_posts_typed_rows(cashier, shop):
     from django.urls import reverse
 
@@ -271,6 +289,7 @@ def test_production_screen_posts_typed_rows(cashier, shop):
     assert stock_qty(shop.sack, shop.sack_bin)[0] == Decimal("100")
 
 
+@pytest.mark.section("flour")
 def test_production_screen_keeps_rows_when_a_product_is_unknown(cashier, shop):
     from django.urls import reverse
 
@@ -309,7 +328,7 @@ def test_sale_screen_shows_debt_posts_and_prints_waybill(cashier, shop):
     waybill = cashier.get(response["Location"]).content.decode()
     assert "РАСХОДНАЯ НАКЛАДНАЯ" in waybill
     assert "Пятьдесят тысяч двести пятьдесят сом 00 тыйын" in waybill
-    assert "2 150,00" in waybill
+    assert "2 150" in waybill
     assert "03 KG 552 ABN" in waybill
     listing = cashier.get(reverse("sale_list")).content.decode()
     assert "ИП Сыдыкова А." in listing
@@ -380,6 +399,7 @@ def test_sale_opens_from_journal_in_its_form_changes_and_deletes(cashier, shop):
     assert party_amount(shop.customer, "receivable", "they_owe", "KGS") == Decimal("0")
 
 
+@pytest.mark.section("flour")
 def test_new_sidebar_lists_production_and_sales(cashier):
     from django.urls import reverse
 
@@ -458,6 +478,7 @@ def test_sale_screen_puts_qr_money_on_the_bank_account(cashier, shop):
     assert money_balance(shop.cash) == Decimal("0")
 
 
+@pytest.mark.section("flour")
 def test_director_sees_today_output_sales_money_and_debts(cashier, shop):
     from django.urls import reverse
     from django.utils import timezone

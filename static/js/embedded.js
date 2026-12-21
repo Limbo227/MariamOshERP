@@ -2,7 +2,7 @@
  *
  * A plain click keeps the link in this tab. Ctrl+click, the middle button and «Открыть в новой
  * вкладке» from the right-click menu open a new tab of the workplace. Links on the pinned «Главная»
- * always open a new tab, so the home page stays. Unsaved forms and the tab keys are passed up.
+ * always open a new tab, so the home page stays. Unsaved forms, the tab keys and ← → are passed up.
  * On a page opened on its own this file does nothing.
  */
 (function () {
@@ -18,8 +18,9 @@
   if (!host) return;
 
   window.ErpEmbedded = {
-    open: function (href, title) {
-      return host.open(href, title);
+    // fresh: always a new window (Ctrl+click); otherwise the window that shows the page now, or a new one.
+    open: function (href, title, fresh) {
+      return host.open(href, title, !!fresh);
     },
     pinned: function () {
       return host.isPinned(window);
@@ -47,8 +48,9 @@
     if (event.defaultPrevented || event.button !== 0) return;
     var link = linkOf(event);
     if (!link) return;
-    if (event.ctrlKey || event.metaKey || event.shiftKey || host.isPinned(window)) {
-      if (host.open(link.href, textOf(link))) event.preventDefault();
+    var fresh = event.ctrlKey || event.metaKey || event.shiftKey;
+    if (fresh || host.isPinned(window)) {
+      if (host.open(link.href, textOf(link), fresh)) event.preventDefault();
     }
   });
 
@@ -58,7 +60,7 @@
   document.addEventListener("auxclick", function (event) {
     if (event.button !== 1) return;
     var link = linkOf(event);
-    if (link && host.open(link.href, textOf(link))) event.preventDefault();
+    if (link && host.open(link.href, textOf(link), true)) event.preventDefault();
   });
 
   // Right-click on a link: our small menu. Shift + right-click still gives the browser's own.
@@ -78,10 +80,10 @@
     menu.setAttribute("role", "menu");
     var items = [
       ["Открыть", "", function () {
-        if (host.isPinned(window)) host.open(link.href, textOf(link));
+        if (host.isPinned(window)) host.open(link.href, textOf(link), false);
         else location.href = link.href;
       }],
-      ["Открыть в новой вкладке", "Ctrl+клик", function () { host.open(link.href, textOf(link)); }],
+      ["Открыть в новой вкладке", "Ctrl+клик", function () { host.open(link.href, textOf(link), true); }],
       null,
       ["Копировать ссылку", "", function () { if (navigator.clipboard) navigator.clipboard.writeText(link.href); }],
     ];
@@ -110,6 +112,14 @@
   });
   window.addEventListener("scroll", hideMenu, true);
   window.addEventListener("blur", hideMenu);
+
+  // ← and → in the page's title: where this window has been (static/js/workspace.js shows and enables them).
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest ? event.target.closest("[data-page-go]") : null;
+    if (!button || button.disabled) return;
+    event.preventDefault();
+    host.go(window, Number(button.getAttribute("data-page-go")));
+  });
 
   // Tab keys work while the cursor is in the page.
   document.addEventListener(

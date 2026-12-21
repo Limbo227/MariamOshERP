@@ -1,0 +1,74 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Связанные документы — {{ title }}{% endblock %}
+{% block breadcrumb %}{{ title }} / Связанные документы{% endblock %}
+{% block heading %}Связанные документы: {{ title }} от {{ document.effective_date|date:"d/m/Y" }}{% endblock %}
+{% block content %}
+  <div class="doc-bar print:hidden">
+    <a href="{{ back }}" class="btn-ghost">← К документу</a>
+    <button type="button" class="btn-ghost" onclick="window.print()">{% icon "print" "h-4 w-4" %}Печать</button>
+  </div>
+
+  <section class="mb-6">
+    <h2 class="mb-2 text-base font-semibold">Документы</h2>
+    <div class="card overflow-x-auto">
+      <table class="data-table">
+        <thead>
+          <tr><th>Дата</th><th>Документ</th><th>Что</th><th class="text-right">Сумма</th><th>Как оплачено</th><th>Подробно</th></tr>
+        </thead>
+        <tbody>
+          {% for row in documents %}
+            <tr class="{% if row.own %}bg-slate-50 font-semibold{% endif %}{% if row.cancelled %} text-slate-400 line-through{% endif %}">
+              <td class="whitespace-nowrap">{{ row.day|date:"d/m/Y" }}</td>
+              <td class="whitespace-nowrap">{% if row.url and not row.own %}<a class="underline decoration-slate-300" href="{{ row.url }}">{{ row.document.number }}</a>{% else %}{{ row.document.number }}{% endif %}</td>
+              <td>{{ row.what }}{% if row.cancelled %} <span class="badge badge-bad no-underline">отменён</span>{% endif %}</td>
+              <td class="text-right tabular-nums">{% if row.amount is not None %}{{ row.amount|money }}{% endif %}</td>
+              <td>{{ row.how }}</td>
+              <td class="max-w-md text-slate-600">{{ row.detail }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if settlement %}
+    <section>
+      <h2 class="mb-2 text-base font-semibold">{{ settlement.title }}</h2>
+      <div class="card overflow-x-auto">
+        <table class="data-table">
+          <thead>
+            <tr><th>Дата зачёта</th><th>Документ</th><th>Что</th><th>Как оплачено</th><th class="text-right">Зачтено</th></tr>
+          </thead>
+          <tbody>
+            <tr class="bg-slate-100 font-semibold">
+              <td></td><td></td><td>{{ settlement.total_label }}</td><td></td>
+              <td class="text-right tabular-nums">{{ settlement.total|money }}</td>
+            </tr>
+            {% for row in settlement.rows %}
+              <tr{% if row.cancelled %} class="text-slate-400"{% endif %}>
+                <td class="whitespace-nowrap">{{ row.day|date:"d/m/Y" }}</td>
+                <td class="whitespace-nowrap">{% if row.url %}<a class="underline decoration-slate-300" href="{{ row.url }}">{{ row.document.number }}</a>{% else %}{{ row.document.number }}{% endif %} <span class="text-slate-500">от {{ row.document.effective_date|date:"d/m/Y" }}</span></td>
+                <td>{{ row.what }}{% if row.cancelled %} <span class="badge badge-bad">отменён</span>{% endif %}</td>
+                <td>{{ row.how }}</td>
+                <td class="text-right tabular-nums">{{ row.amount|money }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="5" class="px-3 py-6 text-center text-slate-500">Пока ничем не закрыто.</td></tr>
+            {% endfor %}
+            <tr class="border-t-2 border-slate-300 bg-slate-100 font-semibold">
+              <td></td><td></td><td>{{ settlement.left_label }}</td><td></td>
+              <td class="text-right tabular-nums {% if settlement.left > 0 %}text-amber-700{% endif %}">{{ settlement.left|money }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-2 max-w-3xl text-sm text-slate-600">
+        «Оплата при продаже» — деньги, взятые вместе с этой продажей. «Аванс» — деньги, принесённые раньше продажи.
+        «Погашение долга» — деньги, принесённые позже. Дата зачёта — день, когда долг закрылся.
+      </p>
+    </section>
+  {% else %}
+    <p class="text-sm text-slate-600">Этот документ не делает долга и не закрывает его.</p>
+  {% endif %}
+{% endblock %}

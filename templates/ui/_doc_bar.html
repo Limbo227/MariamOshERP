@@ -7,6 +7,7 @@
     save_label — a second button that saves without posting («Записать»), for drafts
     state      — "posted", "draft" or "cancelled"
     print_url  — printed form of the document, if it has one
+    related_url — «Связанные документы»: shipments, payments, what closed the debt
     close_url  — where «Закрыть» goes
     doc_menu   — items for «⋮»: [{label, url, post, confirm, danger}]
     note       — one line under the bar (why fields are locked, where to change the document)
@@ -18,12 +19,13 @@
     {% if save_label %}<button form="{{ form_id }}" name="action" value="save" class="btn-ghost">{{ save_label }}</button>{% endif %}
   {% endif %}
   {% if print_url %}<a class="btn-ghost" href="{{ print_url }}">{% icon "print" "h-4 w-4" %}Печать</a>{% endif %}
+  {% if related_url %}<a class="btn-ghost" href="{{ related_url }}">{% icon "link" "h-4 w-4" %}Связанные документы</a>{% endif %}
   {% if close_url %}<a class="btn-ghost" href="{{ close_url }}">Закрыть</a>{% endif %}
   <span class="ml-auto flex items-center gap-2">
     {% if state == "posted" %}<span class="badge badge-ok">Проведён</span>
     {% elif state == "draft" %}<span class="badge">Черновик</span>
     {% elif state == "cancelled" %}<span class="badge badge-bad">Отменён</span>{% endif %}
-    {% if doc_menu %}{% include "ui/_row_menu.html" with items=doc_menu open="" edit="" print="" delete="" toggle="" %}{% endif %}
+    {% with menu=doc_menu|allowed:request %}{% if menu %}{% include "ui/_row_menu.html" with items=menu open="" edit="" print="" delete="" toggle="" %}{% endif %}{% endwith %}
   </span>
 </div>
 {% if note %}<p class="mb-4 max-w-4xl rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 print:hidden">{{ note }}</p>{% endif %}

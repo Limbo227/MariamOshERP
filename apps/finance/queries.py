@@ -18,17 +18,33 @@ def item_remaining(item):
     return (item.amount - used).quantize(MONEY)
 
 
-def party_position(party):
-    """Open supplier debt and open customer debt, kept apart by currency."""
+def remaining_of(items):
+    """{item pk: what is left of it} for many items in one query; the same rule as item_remaining."""
+    ids = {item.pk for item in items}
+    used = {}
+    if ids:
+        allocations = Allocation.objects.filter(
+            Q(we_owe_id__in=ids) | Q(they_owe_id__in=ids),
+            reversal_of__isnull=True,
+            reversal__isnull=True,
+        ).values_list("we_owe_id", "they_owe_id", "amount")
+        for we_owe_id, they_owe_id, amount in allocations:
+            if we_owe_id in ids:
+                used[we_owe_id] = used.get(we_owe_id, Decimal("0")) + amount
+            if they_owe_id in ids and they_owe_id != we_owe_id:
+                used[they_owe_id] = used.get(they_owe_id, Decimal("0")) + amount
+    return {item.pk: (item.amount - used.get(item.pk, Decimal("0"))).quantize(MONEY) for item in items}
 
-    lanes = {
-        OpenItem.Lane.PAYABLE: {},
-        OpenItem.Lane.RECEIVABLE: {},
-        OpenItem.Lane.ACCOUNTABLE: {},
-    }
+
+def party_position(party):
+    """Open debts of one party, by kind of settlement and currency."""
+
+    lanes = {lane: {} for lane in OpenItem.Lane.values}
     items = []
-    for item in OpenItem.objects.filter(party=party).order_by("effective_date", "pk"):
-        left = item_remaining(item)
+    all_items = list(OpenItem.objects.filter(party=party).order_by("effective_date", "pk"))
+    remaining = remaining_of(all_items)
+    for item in all_items:
+        left = remaining[item.pk]
         if left <= 0:
             continue
         items.append((item, left))
@@ -39,6 +55,8 @@ def party_position(party):
         "payable": lanes[OpenItem.Lane.PAYABLE],
         "receivable": lanes[OpenItem.Lane.RECEIVABLE],
         "accountable": lanes[OpenItem.Lane.ACCOUNTABLE],
+        "group": lanes[OpenItem.Lane.GROUP],
+        "loan": lanes[OpenItem.Lane.LOAN],
         "items": items,
     }
 
@@ -58,23 +76,11 @@ def supplier_balances():
     allocations that are not reversals and have not themselves been reversed.
     """
     items = list(OpenItem.objects.filter(lane=OpenItem.Lane.PAYABLE).only("id", "amount", "side", "currency"))
-    used = {}
-    if items:
-        ids = {item.pk for item in items}
-        allocations = Allocation.objects.filter(
-            Q(we_owe_id__in=ids) | Q(they_owe_id__in=ids),
-            reversal_of__isnull=True,
-            reversal__isnull=True,
-        ).values_list("we_owe_id", "they_owe_id", "amount")
-        for we_owe_id, they_owe_id, amount in allocations:
-            if we_owe_id in ids:
-                used[we_owe_id] = used.get(we_owe_id, Decimal("0")) + amount
-            if they_owe_id in ids and they_owe_id != we_owe_id:
-                used[they_owe_id] = used.get(they_owe_id, Decimal("0")) + amount
+    remaining = remaining_of(items)
     payable = {}
     advances = {}
     for item in items:
-        left = (item.amount - used.get(item.pk, Decimal("0"))).quantize(MONEY)
+        left = remaining[item.pk]
         if left <= 0:
             continue
         bucket = payable if item.side == OpenItem.Side.WE_OWE else advances

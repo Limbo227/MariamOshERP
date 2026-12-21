@@ -1,6 +1,6 @@
 {% extends "ui/shell.html" %}
 {% load static ui_format %}
-{% block title %}{% if report %}Выпуск {{ report.document.number }}{% else %}Выпуск за день{% endif %} — Мариам-Ош ERP{% endblock %}
+{% block title %}{% if report %}Выпуск {{ report.document.number }}{% else %}Выпуск за день{% endif %}{% endblock %}
 {% block breadcrumb %}Производство / {% if report %}{{ report.document.number }}{% else %}Выпуск{% endif %}{% endblock %}
 {% block heading %}{% if report %}Выпуск {{ report.document.number }} от {{ report.document.effective_date|date:"d/m/Y" }}{% else %}Выпуск за день{% endif %}{% endblock %}
 {% block content %}

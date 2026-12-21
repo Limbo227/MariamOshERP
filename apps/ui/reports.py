@@ -5,6 +5,7 @@ from apps.core.models import Party
 from apps.finance.models import MoneyAccount
 from apps.finance.queries import party_position
 from apps.procurement.models import PurchaseOrder, Shipment
+from apps.ui.access import own_accounts
 from apps.ui.fields import parse_day
 from apps.ui.figures import account_flow, order_figures
 from apps.ui.http import erp_page, pager
@@ -95,7 +96,7 @@ def report_money(request):
     start = parse_day(request.GET.get("date_from"))
     end = parse_day(request.GET.get("date_to"))
     rows = []
-    for account in MoneyAccount.objects.order_by("kind", "name"):
+    for account in own_accounts(request.user, MoneyAccount.objects.order_by("kind", "name")):
         flow = account_flow(account, start or None, end or None)
         flow["account"] = account
         rows.append(flow)

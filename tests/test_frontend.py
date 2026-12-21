@@ -271,9 +271,9 @@ def test_workplace_covers_reference_buying_receipt_and_money(boss_client):
     assert "1 000" in stock_html and "500" in stock_html and "кг" in stock_html
     finance = boss_client.get(reverse("finance_home"))
     finance_html = finance.content.decode()
-    assert "20 000,00" in finance_html and "RUB" in finance_html
-    assert "10 000,00" in finance_html and "KGS" in finance_html
-    assert "30 000,00" not in finance_html
+    assert "20 000" in finance_html and "RUB" in finance_html
+    assert "10 000" in finance_html and "KGS" in finance_html
+    assert "30 000" not in finance_html
     assert party_amount(supplier, "payable", "we_owe", "RUB") == Decimal("20000.00")
     assert party_amount(supplier, "payable", "we_owe", "KGS") == Decimal("10000.00")
 
@@ -301,8 +301,8 @@ def test_workplace_covers_reference_buying_receipt_and_money(boss_client):
     assert party_amount(supplier, "payable", "we_owe", "RUB") == Decimal("10000.00")
     assert party_amount(supplier, "payable", "they_owe", "RUB") == Decimal("5000.00")
     purchase_html = boss_client.get(reverse("purchase_detail", args=[rub_order.pk])).content.decode()
-    assert "10 000,00" in purchase_html
-    assert "5 000,00" in purchase_html or "5000" in purchase_html
+    assert "10 000" in purchase_html
+    assert "5 000" in purchase_html or "5000" in purchase_html
 
     post_ok(
         boss_client,

@@ -343,13 +343,18 @@ def delete_draft_document(document, *, actor=None):
 
 
 def _debt_items(document):
-    """Open items of this document that are a debt someone pays: a receipt we owe, a sale they owe, an advance issued."""
+    """Open items of this document that are a debt someone pays: a receipt we owe, a sale they owe, an advance issued.
+
+    Money with a company of the group and loans run both ways: a later document closes an earlier one,
+    whichever side it is on.
+    """
     from apps.finance.models import OpenItem
 
     return document.open_items.filter(
         Q(lane=OpenItem.Lane.PAYABLE, side=OpenItem.Side.WE_OWE)
         | Q(lane=OpenItem.Lane.RECEIVABLE, side=OpenItem.Side.THEY_OWE)
         | Q(lane=OpenItem.Lane.ACCOUNTABLE, side=OpenItem.Side.THEY_OWE)
+        | Q(lane__in=[OpenItem.Lane.GROUP, OpenItem.Lane.LOAN])
     )
 
 
