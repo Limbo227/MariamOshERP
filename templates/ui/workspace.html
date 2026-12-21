@@ -8,7 +8,7 @@
   static/js/workspace.js runs it. Messages are not shown here: they belong to the page in the window.
 {% endcomment %}
 {% block body %}
-  <div id="ws" class="ws" data-user="{{ user.pk }}" data-home="{% url 'dashboard' %}" data-login="{% url 'login' %}?next={% url 'workspace' %}" data-limit="{{ tab_limit }}" data-title-suffix=" — {{ erp_company.title }}" data-fav-toggle="{% url 'favorite_toggle' %}" data-fav-order="{% url 'favorite_order' %}" data-csrf="{{ csrf_token }}">
+  <div id="ws" class="ws" data-user="{{ user.pk }}" data-home="{% url 'dashboard' %}" data-login="{% url 'login' %}?next={% url 'workspace' %}" data-limit="{{ tab_limit }}" data-live="{{ tab_live }}" data-title-suffix=" — {{ erp_company.title }}" data-fav-toggle="{% url 'favorite_toggle' %}" data-fav-order="{% url 'favorite_order' %}" data-csrf="{{ csrf_token }}">
     <header class="ws-top" style="--company: {{ erp_company.color }}">
       <button type="button" class="ws-menu-button md:hidden" data-ws-aside-toggle aria-controls="ws-aside" aria-expanded="false">{% icon "menu" "h-4 w-4" %}<span class="sr-only">Избранное и открытые окна</span></button>
       <a href="{% url 'workspace' %}" class="ws-brand" data-ws-home title="Начальная страница">

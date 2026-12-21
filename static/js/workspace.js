@@ -9,6 +9,14 @@
  * (static/js/embedded.js, static/js/favorites.js): links opened in a new window, unsaved forms, keys.
  * Open windows are kept in localStorage per user and come back after F5 or a new sign-in.
  * localStorage belongs to one port, so each company (its own port) keeps its own windows.
+ *
+ * A menu link goes to the window that shows that page now; a window that has moved on to another
+ * page (a tab of the block, a document, «Создать») no longer answers for it, so a new one opens.
+ * Ctrl+click and the middle button always open a new window.
+ *
+ * Up to LIMIT windows are open, but only the LIVE most recently used keep their page loaded. An
+ * older one gives its page back and loads it again, at the same address and scroll, when opened.
+ * A window with a form being filled in (or sent) keeps its page whatever happens.
  */
 (function () {
   "use strict";
@@ -22,7 +30,8 @@
   }
 
   var HOME = root.dataset.home;
-  var LIMIT = parseInt(root.dataset.limit, 10) || 10;
+  var LIMIT = parseInt(root.dataset.limit, 10) || 15;
+  var LIVE = parseInt(root.dataset.live, 10) || 8;
   var KEY = "erp-tabs:" + root.dataset.user;
   var HISTORY = 50;
   // Page titles end with « — <company> ERP» (templates/base.html); a window shows the part before it.
@@ -45,6 +54,7 @@
 
   var tabs = [];
   var active = null;
+  var clock = 0;
   var favorites = [];
   var api = (window.ErpTabs = { unloading: false, leaving: false });
 
@@ -64,6 +74,16 @@
     return url.pathname + url.search;
   }
 
+  function pathOf(url) {
+    var cut = url.indexOf("?");
+    return cut === -1 ? url : url.slice(0, cut);
+  }
+
+  /** Does the window show this page now? A link without a query also finds the page with its filters. */
+  function shows(tab, url) {
+    return url.indexOf("?") === -1 ? pathOf(tab.url) === url : tab.url === url;
+  }
+
   function textOf(el) {
     return el.textContent.replace(/\s+/g, " ").trim();
   }
@@ -73,12 +93,13 @@
   function makeTab(url, title, pinned) {
     var tab = {
       url: url,
-      origin: url,
       title: "",
       block: "",
       pinned: !!pinned,
       dirty: false,
       loaded: false,
+      used: 0,
+      scroll: null,
       history: [],
       pos: -1,
       travel: null,
@@ -107,18 +128,23 @@
       event.preventDefault();
       openTabMenu(tab, event.clientX, event.clientY);
     });
-    var frame = document.createElement("iframe");
-    frame.className = "ws-frame";
-    frame.addEventListener("load", function () {
-      frameLoaded(tab);
-    });
     tab.el = el;
-    tab.frame = frame;
+    tab.frame = newFrame(tab);
     strip.appendChild(el);
-    frames.appendChild(frame);
+    frames.appendChild(tab.frame);
     setTitle(tab, title || "Загрузка…");
     tabs.push(tab);
     return tab;
+  }
+
+  function newFrame(tab) {
+    var frame = document.createElement("iframe");
+    frame.className = "ws-frame";
+    frame.title = tab.title;
+    frame.addEventListener("load", function () {
+      frameLoaded(tab);
+    });
+    return frame;
   }
 
   function load(tab) {
@@ -189,6 +215,11 @@
     setDirty(tab, false);
     showWalk(tab);
     markStars(doc);
+    // The page was given back to save memory: put it where the person left it.
+    if (tab.scroll) {
+      win.scrollTo(tab.scroll[0], tab.scroll[1]);
+      tab.scroll = null;
+    }
     if (tab === active) syncNav();
     save();
   }
@@ -252,6 +283,7 @@
   function activate(tab, keepFocus) {
     if (!tab) return;
     active = tab;
+    tab.used = ++clock;
     closePanel();
     load(tab);
     tabs.forEach(function (one) {
@@ -261,6 +293,7 @@
       one.frame.classList.toggle("is-active", on);
     });
     tab.el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    trim();
     syncNav();
     updateCount();
     save();
@@ -278,11 +311,17 @@
     return null;
   }
 
-  function openNew(url, title) {
-    var open = find(function (tab) {
-      return tab.url === url;
+  /** The window that shows this page now, the active one first; null if none does. */
+  function showing(url) {
+    if (active && shows(active, url)) return active;
+    return find(function (tab) {
+      return shows(tab, url);
     });
-    if (open) return activate(open);
+  }
+
+  /** A new window, even if the page is open in another one (Ctrl+click, the middle button). */
+  function openNew(url, title) {
+    if (url === HOME) return activate(tabs[0]);
     if (tabs.length >= LIMIT) {
       toast("Открыто " + LIMIT + " окон — это предел", "Закройте ненужное окно слева внизу, затем откройте снова.");
       return;
@@ -290,11 +329,10 @@
     activate(makeTab(url, title));
   }
 
-  /** A menu or favorites link: switch to the window that already shows this page, or open it. */
-  function openFromMenu(url, title) {
-    var open = find(function (tab) {
-      return tab.origin === url || tab.url === url;
-    });
+  /** A menu, favorites or start page link: switch to the window that shows this page now, or open a new one.
+   * Where a window was opened from does not count: after a tab of the block or a document it is another page. */
+  function openPage(url, title) {
+    var open = showing(url);
     if (open) return activate(open);
     openNew(url, title);
   }
@@ -335,6 +373,48 @@
   function step(delta) {
     var index = tabs.indexOf(active);
     activate(tabs[(index + delta + tabs.length) % tabs.length]);
+  }
+
+  // ---- memory: only the LIVE most recently used windows keep their page ----
+
+  // A form being filled in, or one already sent and waiting for the answer.
+  var TYPING = [
+    "form[method='post' i] input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image])",
+    "form[method='post' i] select",
+    "form[method='post' i] textarea",
+    "form[data-submitted='1']",
+  ].join(",");
+
+  function canUnload(tab) {
+    if (tab === active || tab.pinned || !tab.loaded || isDirty(tab)) return false;
+    var doc = docOf(tab);
+    return !!doc && !doc.querySelector(TYPING);
+  }
+
+  /** Give the page back; the window stays in the list and loads it again when opened. */
+  function unload(tab) {
+    try {
+      var win = tab.frame.contentWindow;
+      if (win.location.href !== "about:blank") tab.scroll = [win.scrollX, win.scrollY];
+    } catch (e) {}
+    var frame = newFrame(tab);
+    tab.frame.replaceWith(frame);
+    tab.frame = frame;
+    tab.loaded = false;
+  }
+
+  function trim() {
+    var live = tabs.filter(function (tab) {
+      return tab.loaded;
+    });
+    if (live.length <= LIVE) return;
+    live
+      .filter(canUnload)
+      .sort(function (a, b) {
+        return a.used - b.used;
+      })
+      .slice(0, live.length - LIVE)
+      .forEach(unload);
   }
 
   function updateCount() {
@@ -384,7 +464,7 @@
     }
     favList.querySelectorAll("li").forEach(function (li) {
       var item = favorites[Number(li.dataset.index)];
-      li.classList.toggle("is-active", !!item && (item.url === active.url || item.url === active.origin));
+      li.classList.toggle("is-active", !!item && shows(active, item.url));
     });
   }
 
@@ -393,7 +473,7 @@
     if (!url) return;
     var title = link.dataset.label || textOf(link);
     if (event && (event.ctrlKey || event.metaKey)) openNew(url, title);
-    else openFromMenu(url, title);
+    else openPage(url, title);
     closePanel();
     showAside(false);
   }
@@ -681,8 +761,10 @@
   window.addEventListener("blur", hideMenu);
 
   function reload(tab) {
+    // A window whose page was given back loads it anew on activation: once is enough.
+    var fresh = !tab.loaded;
     activate(tab);
-    if (!tab.loaded) return;
+    if (fresh) return;
     try {
       tab.frame.contentWindow.location.reload();
     } catch (e) {
@@ -885,7 +967,7 @@
         KEY,
         JSON.stringify({
           tabs: tabs.map(function (tab) {
-            return { url: tab.url, origin: tab.origin, title: tab.title };
+            return { url: tab.url, title: tab.title };
           }),
           active: tabs.indexOf(active),
         })
@@ -903,8 +985,7 @@
       saved.tabs.slice(1).forEach(function (row) {
         var url = row && localPath(row.url);
         if (!url || url === HOME || tabs.length >= LIMIT) return;
-        var tab = makeTab(url, String(row.title || ""));
-        tab.origin = localPath(row.origin) || url;
+        makeTab(url, String(row.title || ""));
       });
     }
     var index = saved && saved.active > 0 && saved.active < tabs.length ? saved.active : 0;
@@ -913,10 +994,13 @@
 
   // ---- what the pages in the windows call ----
 
-  api.open = function (href, title) {
+  /** fresh: Ctrl+click, the middle button, «Открыть в новой вкладке» — always a new window.
+   * Otherwise (a plain click on the start page) the window that shows this page now, or a new one. */
+  api.open = function (href, title, fresh) {
     var url = localPath(href);
     if (!url) return false;
-    openNew(url, title);
+    if (fresh) openNew(url, title);
+    else openPage(url, title);
     return true;
   };
   api.refresh = function (win) {
