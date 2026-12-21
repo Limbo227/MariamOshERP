@@ -147,6 +147,7 @@ BLOCKS = [
         "label": "Отчёты",
         "icon": "chart",
         "groups": [
+            {"label": "Руководителю", "items": [("report_month", "Итоги месяца")]},
             {"label": "Деньги", "items": [("report_cashflow", "Движение денег"), ("report_money", "Остатки денег")]},
             {
                 "label": "Закупки",

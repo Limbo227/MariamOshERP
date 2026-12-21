@@ -67,25 +67,37 @@ def _assert_stock_removable(document):
 
 
 def _assert_money_removable(document):
+    """Refuse to take a document's money away if that leaves the account short on some date.
+
+    Only a fall the removal causes counts: a shortfall already in the history (a year loaded
+    from 1С as 1С had it) does not block deleting a document.
+    """
     from apps.finance.models import MoneyAccount, MoneyMove
+    from apps.finance.services import money_change_started, shortfall_text
 
     account_ids = set(document.money_moves.values_list("account_id", flat=True))
     for account_id in account_ids:
         account = MoneyAccount.objects.get(pk=account_id)
+        # A document being changed: the account is checked once, when the new money is in.
+        if money_change_started(account):
+            continue
         rows = (
             MoneyMove.objects.filter(account_id=account_id)
-            .exclude(document=document)
-            .select_related("document")
             .order_by("effective_date", "pk")
+            .values_list("document_id", "document__number", "effective_date", "amount_delta")
         )
-        running = Decimal("0")
+        before = removed = Decimal("0")
         floor = -account.overdraft_limit
-        for row in rows:
-            running += row.amount_delta
-            if running < floor:
+        for document_id, number, day, amount in rows:
+            before += amount
+            if document_id == document.pk:
+                removed += amount
+                continue
+            after = before - removed
+            if before >= floor > after:
                 raise ValidationError(
-                    f"Нельзя отменить выполнение: на счёте «{account}» документ {row.document.number} "
-                    "оставит недостаток денег."
+                    f"Нельзя отменить выполнение: на счёте «{account}» документ {number} "
+                    f"оставит недостаток денег ({shortfall_text(day, after)})."
                 )
 
 

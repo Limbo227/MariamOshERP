@@ -146,7 +146,7 @@ SECTIONS = {
         "settlement_opening",
     },
     "stock": {"stock_list", "move_list"},
-    "reports": {"report_procurement", "report_shipments", "report_suppliers", "report_money", "report_cashflow"},
+    "reports": {"report_month", "report_procurement", "report_shipments", "report_suppliers", "report_money", "report_cashflow"},
     "production": {"production_list", "production_create", "production_detail", "production_delete"},
     "lab": {"lab_wagons", "lab_wagon", "lab_passport", "lab_flour"},
     "sales": {"sale_list", "sale_create", "sale_detail", "sale_print", "sale_delete", "sale_customer", "customer_debts"},

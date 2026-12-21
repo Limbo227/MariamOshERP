@@ -271,3 +271,15 @@ def test_a_settlement_row_links_only_to_a_document_the_person_may_open(client, m
     page = client.get(reverse("settlements"), {"party": feed.pk, "lane": "GROUP"}).content.decode()
     assert handed.document.number in page
     assert reverse("money_detail", args=[handed.pk]) not in page
+
+
+def test_an_advance_row_links_only_to_a_document_the_person_may_open(client, mill):
+    worker = Party.objects.create(name="Экспедитор", is_employee=True)
+    issued = CashOperation.objects.get(code="accountable-advance")
+    from_bank = record_money(operation=issued, account=mill.bank, amount="4000", effective_date=DAY, party=worker)
+    from_cash = record_money(operation=issued, account=mill.cash, amount="3000", effective_date=DAY, party=worker)
+    person(client, "kassir", "cashier")
+    page = client.get(reverse("accountable_list")).content.decode()
+    assert from_bank.document.number in page and from_cash.document.number in page
+    assert reverse("money_detail", args=[from_bank.pk]) not in page
+    assert reverse("money_detail", args=[from_cash.pk]) in page

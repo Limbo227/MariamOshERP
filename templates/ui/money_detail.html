@@ -53,7 +53,7 @@
         {% if money.destination_amount %}<div><dt class="text-xs text-slate-500">Зачислено</dt><dd class="tabular-nums">{{ money.destination_amount|money }} {{ money.counter_account.currency }}</dd></div>{% endif %}
         {% if money.rate %}<div><dt class="text-xs text-slate-500">Курс</dt><dd class="tabular-nums">{{ money.rate|rate }}</dd></div>{% endif %}
         {% if money.party %}<div><dt class="text-xs text-slate-500">Контрагент</dt><dd>{{ money.party.name }}</dd></div>{% endif %}
-        {% if money.sale_id %}<div><dt class="text-xs text-slate-500">Продажа</dt><dd><a class="underline" href="{% url 'sale_detail' money.sale_id %}">{{ money.sale.document.number }}</a></dd></div>{% endif %}
+        {% if money.sale_id %}<div><dt class="text-xs text-slate-500">Продажа</dt><dd>{% if can.sale_detail %}<a class="underline" href="{% url 'sale_detail' money.sale_id %}">{{ money.sale.document.number }}</a>{% else %}{{ money.sale.document.number }}{% endif %}</dd></div>{% endif %}
         {% if money.expense_category %}<div><dt class="text-xs text-slate-500">Статья расхода</dt><dd>{{ money.expense_category.name }}</dd></div>{% endif %}
         {% if money.document.note %}<div class="sm:col-span-2"><dt class="text-xs text-slate-500">Комментарий</dt><dd>{{ money.document.note }}</dd></div>{% endif %}
       </dl>

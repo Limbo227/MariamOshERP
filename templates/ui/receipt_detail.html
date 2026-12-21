@@ -11,7 +11,7 @@
   {% else %}
     {% include "ui/_doc_bar.html" with form_id="receipt-form" state=state close_url=close_url post_confirm="Провести приёмку заново? Склад и долг поставщику пересчитаются." %}
   {% endif %}
-  {% if source_shipment %}<p class="mb-4 text-sm"><a class="text-accent-ink underline" href="{% url 'shipment_detail' source_shipment.pk %}">Открыть поставку №{{ source_shipment.pk }}</a></p>{% endif %}
+  {% if source_shipment %}<p class="mb-4 text-sm">{% if can.shipment_detail %}<a class="text-accent-ink underline" href="{% url 'shipment_detail' source_shipment.pk %}">Открыть поставку №{{ source_shipment.pk }}</a>{% else %}Приёмка по поставке №{{ source_shipment.pk }}{% endif %}</p>{% endif %}
   {% if reversal %}
     <div class="mb-4 max-w-3xl rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
       <p class="font-semibold">Отменена {{ reversal.effective_date|date:"d/m/Y" }}</p>
