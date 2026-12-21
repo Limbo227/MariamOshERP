@@ -66,7 +66,7 @@ def kind_of(money):
         return article_kind(money.expense_category)
     if effect in GROUP_EFFECTS:
         return "group"
-    if effect in (Effect.LOAN_OUT, Effect.LOAN_IN, Effect.LOAN_WITHHOLD):
+    if effect in (Effect.LOAN_OUT, Effect.LOAN_IN, Effect.LOAN_WITHHOLD, Effect.BORROW, Effect.REPAY):
         return "loans"
     if effect in (Effect.ACCOUNTABLE, Effect.ACCOUNTABLE_RETURN):
         return "accountable"
