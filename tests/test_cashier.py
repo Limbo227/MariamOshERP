@@ -29,6 +29,7 @@ from apps.finance.services import (
     record_money,
     update_money,
 )
+from apps.inventory.models import Product, ProductCategory
 from apps.ui.access import ensure_boss_group
 
 pytestmark = pytest.mark.django_db
@@ -157,6 +158,24 @@ def test_the_report_keeps_the_owner_apart_and_adds_up(desk):
     assert report["opening"] == D("1000000")
     assert report["closing"] == money_balance(desk.cash)
     assert report["opening"] + report["total_in"] - report["total_out"] == report["closing"]
+
+
+def test_the_report_tells_money_taken_with_a_sale_from_debt_paid_later(desk):
+    from apps.sales.models import Sale
+    from apps.sales.services import record_sale
+
+    flour = Product.objects.create(
+        sku="F-50", name="Мука 50 кг", category=ProductCategory.objects.get(code="FLOUR"), unit="BAG", unit_weight_kg=D("50")
+    )
+    sale = record_sale(customer=desk.customer, effective_date=DAY, lines=[{"product": flour, "quantity": "10", "price": "1350"}])
+    money(desk, "receive-customer", "13500", party=desk.customer, sale=Sale.objects.get(pk=sale.pk))
+    money(desk, "receive-customer", "70000", party=desk.customer)
+    report = cash_flow([desk.cash], START, DAY)
+    customers = next(section for section in report["money_in"] if section["key"] == "customers")
+    assert [(line["label"], line["amount"]) for line in customers["lines"]] == [
+        ("Оплата при продаже: наличными", D("13500")),
+        ("Погашение долга: наличными", D("70000")),
+    ]
 
 
 def test_an_expense_reported_from_accountable_money_moves_to_its_article(desk):
