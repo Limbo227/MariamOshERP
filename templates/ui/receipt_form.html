@@ -6,7 +6,7 @@
 {% block content %}
   {% include "ui/_buying_tabs.html" %}
   {% if can.incoming_invoice %}<p class="mb-3 text-sm">Нет заказа? <a class="underline" href="{% url 'incoming_invoice' %}">Создать приходную накладную</a></p>{% endif %}
-  <p class="mb-4 max-w-3xl text-sm text-slate-600">Приёмка товаров по заказу: мешки, премиксы, материалы. Товар встаёт на склад, долг поставщику записывается по цене заказа. Пшеница принимается проведением поставки.</p>
+  <p class="mb-4 max-w-3xl text-sm text-slate-600">В списке поставщики с обычными заказами в работе. При проведении товар поступит на склад, долг поставщику рассчитается по цене заказа. {% if can.shipment_list %}Зерно по спецификации принимают в разделе <a class="underline" href="{% url 'shipment_list' %}">«Поставки»</a>.{% endif %}</p>
   <form method="get" class="mb-4 flex flex-wrap items-end gap-2">
     <label class="text-sm">Поставщик
       <select name="supplier" class="mt-1 block rounded-md border border-slate-300 px-3 py-2" onchange="this.form.elements.order.value = ''; this.form.submit()">
@@ -73,6 +73,8 @@
     </script>
   {% elif supplier_id and not orders %}
     <p class="text-sm text-slate-500">У этого поставщика нет обычных заказов в работе.</p>
+  {% elif not orders %}
+    <p class="text-sm text-slate-500">Нет обычных заказов в работе.</p>
   {% else %}
     <p class="text-sm text-slate-500">Выберите заказ, чтобы указать принятое количество.</p>
   {% endif %}

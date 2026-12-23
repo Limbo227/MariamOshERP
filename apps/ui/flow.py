@@ -49,6 +49,7 @@ from apps.ui.http import (
     show_cancelled,
     without_cancelled,
 )
+from apps.ui.queries import specification_suppliers, suppliers_for_orders
 from apps.ui.roles import PURCHASE_PRICES
 from apps.ui.sections import page_allowed
 
@@ -331,7 +332,7 @@ def shipment_list(request):
             "status": status,
             "date_from": date_from,
             "date_to": date_to,
-            "suppliers": Party.objects.filter(is_supplier=True).order_by("name"),
+            "suppliers": specification_suppliers(),
             "contracts": PurchaseContract.objects.select_related("supplier").order_by("number"),
             "statuses": Shipment.Status.choices,
         },
@@ -713,24 +714,25 @@ def receipt_list(request):
 def receipt_create(request):
     supplier_id = request.GET.get("supplier") or request.POST.get("supplier")
     order_id = request.GET.get("order") or request.POST.get("order")
-    suppliers = Party.objects.filter(is_supplier=True, active=True).order_by("name")
     can_receive_shipments = page_allowed("shipment_list", request.user)
-    if not can_receive_shipments:
-        suppliers = suppliers.filter(purchases__contract__isnull=True).distinct()
     if supplier_id and not str(supplier_id).isdigit():
         supplier_id = None
 
-    # A supplier may have both ordinary orders and specifications. Keep the two receipt paths separate.
-    shipment_drafts = None
-    if supplier_id and can_receive_shipments and suppliers.filter(pk=supplier_id, purchases__contract__isnull=False).exists():
-        shipment_drafts = Shipment.objects.filter(order__supplier_id=supplier_id, status=Shipment.State.DRAFT).count()
+    # Build the supplier list before filtering and paginating the eligible ordinary orders.
     orders = _posted_orders().filter(
         contract__isnull=True,
+        document__state=Document.State.POSTED,
         document__reversal__isnull=True,
         operational_status=PurchaseOrder.OperationalStatus.IN_PROGRESS,
+        supplier__active=True,
+        supplier__is_supplier=True,
     ).prefetch_related("lines__product")
+    suppliers = suppliers_for_orders(orders)
+    shipment_drafts = None
     if supplier_id:
         orders = orders.filter(supplier_id=supplier_id)
+        if can_receive_shipments and suppliers.filter(pk=supplier_id, purchases__contract__isnull=False).exists():
+            shipment_drafts = Shipment.objects.filter(order__supplier_id=supplier_id, status=Shipment.State.DRAFT).count()
     orders = list(orders[:200])
     for row in orders:
         row.ui_products = ", ".join(line.product.name for line in row.lines.all())
