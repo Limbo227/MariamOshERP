@@ -274,6 +274,53 @@ def _shipment_data(shipment, **overrides):
     }
 
 
+@pytest.mark.parametrize("role", ["boss", "operator", "cashier"])
+def test_receipt_supplier_with_only_specifications(office, role):
+    from django.contrib.auth.models import Group
+
+    o = office
+    o.grain_supplier.name = "Продресурс"
+    o.grain_supplier.save()
+    shipment = _wheat_shipment(o)
+    other_order = _sack_order(o)
+    user = User.objects.create_user(f"receiver-{role}")
+    user.groups.add(Group.objects.get_or_create(name=role)[0])
+    o.client.force_login(user)
+    url = reverse("receipt_create")
+    listing = o.client.get(url).content.decode()
+    assert o.supplier.name in listing
+    assert (o.grain_supplier.name in listing) == (role != "cashier")
+    # An order selected before switching suppliers must not remain available.
+    page = o.client.get(url, {"supplier": o.grain_supplier.pk, "order": other_order.pk})
+    assert page.context["order"] is None and not page.context["orders"]
+    link = f'{reverse("shipment_list")}?supplier={o.grain_supplier.pk}&amp;status=DRAFT'
+    if role == "cashier":
+        assert link not in page.content.decode()
+        assert o.client.get(url, {"order": shipment.order_id}).context["order"] is None
+    else:
+        assert link in page.content.decode()
+        assert "Открыть черновики поставок (1)" in page.content.decode()
+        assert shipment.order.document.number not in page.content.decode()
+    assert not GoodsReceipt.objects.exists()
+
+
+def test_receipt_mixed_supplier_keeps_ordinary_order_and_shipment_link(office):
+    o = office
+    o.grain_supplier = o.supplier
+    shipment = _wheat_shipment(o)
+    order = _sack_order(o)
+    url = reverse("receipt_create")
+    response = o.client.get(url, {"supplier": o.supplier.pk, "order": order.pk})
+    assert response.context["orders"] == [order]
+    assert response.context["order"] == order
+    assert response.context["shipment_drafts"] == 1
+    post_shipment(shipment)
+    page = o.client.get(url, {"supplier": o.supplier.pk})
+    assert page.context["shipment_drafts"] == 0
+    assert "Все поставки этого поставщика" in page.content.decode()
+    assert "Открыть черновики" not in page.content.decode()
+
+
 def test_shipment_chooses_between_universal_warehouses_only_when_posting(office):
     other = Warehouse.objects.create(code="second", name="Второй склад")
     inactive = Warehouse.objects.create(code="closed", name="Закрытый склад", active=False)
