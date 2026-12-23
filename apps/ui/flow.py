@@ -50,6 +50,7 @@ from apps.ui.http import (
     without_cancelled,
 )
 from apps.ui.roles import PURCHASE_PRICES
+from apps.ui.sections import page_allowed
 
 
 class ShipmentForm(StyledForm):
@@ -712,8 +713,17 @@ def receipt_list(request):
 def receipt_create(request):
     supplier_id = request.GET.get("supplier") or request.POST.get("supplier")
     order_id = request.GET.get("order") or request.POST.get("order")
-    suppliers = Party.objects.filter(is_supplier=True, active=True, purchases__contract__isnull=True).distinct().order_by("name")
-    # Wheat by specification is received by posting its shipment, so only ordinary orders are offered here.
+    suppliers = Party.objects.filter(is_supplier=True, active=True).order_by("name")
+    can_receive_shipments = page_allowed("shipment_list", request.user)
+    if not can_receive_shipments:
+        suppliers = suppliers.filter(purchases__contract__isnull=True).distinct()
+    if supplier_id and not str(supplier_id).isdigit():
+        supplier_id = None
+
+    # A supplier may have both ordinary orders and specifications. Keep the two receipt paths separate.
+    shipment_drafts = None
+    if supplier_id and can_receive_shipments and suppliers.filter(pk=supplier_id, purchases__contract__isnull=False).exists():
+        shipment_drafts = Shipment.objects.filter(order__supplier_id=supplier_id, status=Shipment.State.DRAFT).count()
     orders = _posted_orders().filter(
         contract__isnull=True,
         document__reversal__isnull=True,
@@ -724,7 +734,12 @@ def receipt_create(request):
     orders = list(orders[:200])
     for row in orders:
         row.ui_products = ", ".join(line.product.name for line in row.lines.all())
-    order = _posted_orders().filter(pk=order_id).first() if str(order_id or "").isdigit() else None
+    selected_orders = _posted_orders()
+    if supplier_id:
+        selected_orders = selected_orders.filter(supplier_id=supplier_id)
+    if not can_receive_shipments:
+        selected_orders = selected_orders.filter(contract__isnull=True)
+    order = selected_orders.filter(pk=order_id).first() if str(order_id or "").isdigit() else None
     if order is not None and order.operational_status == PurchaseOrder.OperationalStatus.COMPLETED:
         if order.contract_id:
             messages.error(request, "Спецификация выполнена. Верните её в работу, чтобы принять ещё товар.")
@@ -788,6 +803,7 @@ def receipt_create(request):
             "suppliers": suppliers,
             "orders": orders,
             "supplier_id": str(supplier_id or ""),
+            "shipment_drafts": shipment_drafts,
             "order": order,
             "form": form,
             "preview": preview,
