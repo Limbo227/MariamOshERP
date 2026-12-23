@@ -248,7 +248,7 @@ def test_sale_payment_is_changed_only_in_its_sale(office):
     assert MoneyDocument.objects.filter(pk=money.pk).exists()
 
 
-def test_posted_shipment_changes_weight_in_its_form_and_deletes(office):
+def _wheat_shipment(office):
     contract = record_contract(supplier=office.grain_supplier, number="292", contract_date=DAY, currency="RUB")
     order = record_purchase(
         supplier=office.grain_supplier,
@@ -259,28 +259,145 @@ def test_posted_shipment_changes_weight_in_its_form_and_deletes(office):
         specification_number="1",
     )
     station = RailwayStation.objects.create(name="Кулунда")
-    shipment = record_shipment(order=order, quantity=Decimal("70000"), departure_station=station, wagon_count=1, arrival_date=DAY)
+    return record_shipment(order=order, quantity=Decimal("70000"), departure_station=station, wagon_count=1, arrival_date=DAY)
+
+
+def _shipment_data(shipment, **overrides):
+    return {
+        "order": shipment.order_id,
+        "departure_station": shipment.departure_station_id,
+        "quantity": "70000",
+        "wagon_count": "1",
+        "arrival_date": "2026-11-20",
+        "action": "post",
+        **overrides,
+    }
+
+
+def test_shipment_chooses_between_universal_warehouses_only_when_posting(office):
+    other = Warehouse.objects.create(code="second", name="Второй склад")
+    inactive = Warehouse.objects.create(code="closed", name="Закрытый склад", active=False)
+    shipment = _wheat_shipment(office)
+    url = reverse("shipment_detail", args=[shipment.pk])
+    page = office.client.get(url)
+    assert 'name="warehouse"' in page.content.decode()
+    field = page.context["form"].fields["warehouse"]
+    assert set(field.queryset) == {office.raw, other}
+    assert not field.initial
+    assert office.client.post(url, _shipment_data(shipment, action="save")).status_code == 302
+
+    for value in ("", inactive.pk, office.finished.pk):
+        response = office.client.post(url, _shipment_data(shipment, warehouse=value))
+        assert response.status_code == 200
+        assert "warehouse" in response.context["form"].errors
+        shipment.refresh_from_db()
+        assert shipment.status == Shipment.Status.DRAFT and not shipment.receipt_id
+        assert stock_qty(office.wheat)[0] == 0
+        assert party_amount(office.grain_supplier, "payable", "we_owe", "RUB") == 0
+
+    response = office.client.post(url, _shipment_data(shipment, warehouse=other.pk))
+    assert response.status_code == 302
+    shipment.refresh_from_db()
+    assert shipment.receipt.warehouse == other
+    assert stock_qty(office.wheat, office.raw.locations.get())[0] == 0
+    assert stock_qty(office.wheat, other.locations.get())[0] == Decimal("70000")
+    assert party_amount(office.grain_supplier, "payable", "we_owe", "RUB") == Decimal("1330000")
+
+
+def test_warehouse_directory_shows_the_purpose_separately_from_the_type(office):
+    finished = Warehouse.objects.create(code="gp", name="Склад №2", kind=Warehouse.Kind.FINISHED)
+    listing = office.client.get(reverse("warehouse_list")).content.decode()
+    assert "Назначение" in listing and "Любые типы" in listing
+    for warehouse in (office.raw, finished):
+        purpose = warehouse.get_kind_display()
+        assert f">{purpose}</td>" in listing
+        detail = office.client.get(reverse("warehouse_detail", args=[warehouse.pk])).content.decode()
+        assert f"Назначение — {purpose}" in detail
+
+
+def test_wheat_goes_to_raw_when_both_stores_accept_any_type(office):
+    # The 1C import sets kind but leaves category empty. Names and order are irrelevant.
+    finished = Warehouse.objects.create(code="gp", name="А", kind=Warehouse.Kind.FINISHED)
+    shipment = _wheat_shipment(office)
+    url = reverse("shipment_detail", args=[shipment.pk])
+    field = office.client.get(url).context["form"].fields["warehouse"]
+    assert list(field.queryset) == [office.raw]
+    assert field.initial == office.raw.pk
+    invalid = office.client.post(url, _shipment_data(shipment, warehouse=finished.pk))
+    assert "warehouse" in invalid.context["form"].errors
+    assert office.client.post(url, _shipment_data(shipment)).status_code == 302
+    shipment.refresh_from_db()
+    assert shipment.receipt.warehouse == office.raw
+    assert stock_qty(office.wheat, finished.locations.get())[0] == 0
+    assert stock_qty(office.wheat, office.raw.locations.get())[0] == Decimal("70000")
+
+
+def test_shipment_prefers_one_matching_warehouse_and_posts_without_manual_choice(office):
+    grain = Warehouse.objects.create(code="grain", name="Элеватор", category=office.wheat.category)
+    shipment = _wheat_shipment(office)
+    url = reverse("shipment_detail", args=[shipment.pk])
+    field = office.client.get(url).context["form"].fields["warehouse"]
+    assert list(field.queryset) == [grain]
+    assert field.initial == grain.pk
+    assert office.client.post(url, _shipment_data(shipment)).status_code == 302
+    shipment.refresh_from_db()
+    assert shipment.receipt.warehouse == grain
+
+
+def test_shipment_stays_a_draft_when_no_active_warehouse_takes_wheat(office):
+    Warehouse.objects.create(code="gp", name="Готовая продукция", kind=Warehouse.Kind.FINISHED)
+    Warehouse.objects.filter(pk=office.raw.pk).update(active=False)
+    shipment = _wheat_shipment(office)
+    url = reverse("shipment_detail", args=[shipment.pk])
+    response = office.client.post(url, _shipment_data(shipment, quantity="68000"))
+    assert "Нет активного склада" in response.content.decode()
+    shipment.refresh_from_db()
+    assert shipment.quantity == Decimal("70000")
+    assert shipment.status == Shipment.Status.DRAFT and not shipment.receipt_id
+    assert stock_qty(office.wheat)[0] == 0
+
+
+def test_shipment_reposting_does_not_move_stock_from_a_disabled_warehouse(office):
+    shipment = post_shipment(_wheat_shipment(office))
+    receipt_id = shipment.receipt_id
+    Warehouse.objects.create(code="grain", name="Элеватор", category=office.wheat.category)
+    Warehouse.objects.filter(pk=office.raw.pk).update(active=False)
+    url = reverse("shipment_detail", args=[shipment.pk])
+    response = office.client.post(url, _shipment_data(shipment, quantity="68000"))
+    assert response.status_code == 200 and response.context["form"].errors
+    shipment.refresh_from_db()
+    assert shipment.receipt_id == receipt_id
+    assert stock_qty(office.wheat, office.raw.locations.get())[0] == Decimal("70000")
+    assert party_amount(office.grain_supplier, "payable", "we_owe", "RUB") == Decimal("1330000")
+
+
+def test_shipment_status_accepts_a_selected_warehouse(office):
+    other = Warehouse.objects.create(code="second", name="Второй склад")
+    shipment = _wheat_shipment(office)
+    url = reverse("shipment_status", args=[shipment.pk])
+    response = office.client.post(url, {"action": "post", "warehouse": other.pk})
+    assert response.status_code == 302
+    shipment.refresh_from_db()
+    assert shipment.receipt.warehouse == other
+
+
+def test_posted_shipment_changes_weight_in_its_form_and_deletes(office):
+    shipment = _wheat_shipment(office)
     post_shipment(shipment)
+    # A new dedicated warehouse must not redirect an existing receipt on repost.
+    Warehouse.objects.create(code="grain", name="Элеватор", category=office.wheat.category)
     c = office.client
     listing = c.get(reverse("shipment_list")).content.decode()
     assert f'data-href="{reverse("shipment_detail", args=[shipment.pk])}"' in listing
     page = c.get(reverse("shipment_detail", args=[shipment.pk])).content.decode()
     assert 'id="shipment-form"' in page
-    response = c.post(
-        reverse("shipment_detail", args=[shipment.pk]),
-        {
-            "order": order.pk,
-            "departure_station": station.pk,
-            "quantity": "67550",
-            "wagon_count": "1",
-            "arrival_date": "2026-11-20",
-            "action": "post",
-        },
-    )
+    assert office.raw.name in page
+    response = c.post(reverse("shipment_detail", args=[shipment.pk]), _shipment_data(shipment, quantity="67550"))
     assert response.status_code == 302
     shipment.refresh_from_db()
     assert shipment.status == Shipment.Status.POSTED
-    assert stock_qty(office.wheat)[0] == Decimal("67550")
+    assert shipment.receipt.warehouse == office.raw
+    assert stock_qty(office.wheat, office.raw.locations.get())[0] == Decimal("67550")
     assert party_amount(office.grain_supplier, "payable", "we_owe", "RUB") == Decimal("1283450.00")
     response = c.post(reverse("shipment_delete", args=[shipment.pk]))
     assert response.status_code == 302
@@ -361,3 +478,241 @@ def test_flour_already_sold_keeps_its_output_from_being_deleted(office):
     response = office.client.post(reverse("production_delete", args=[report.pk]), follow=True)
     assert "Нельзя удалить" in response.content.decode()
     assert Document.objects.filter(pk=report.document_id).exists()
+
+
+def _incoming(o, **overrides):
+    return {
+        "supplier": o.supplier.pk, "invoice_number": "АС-15", "currency": "KGS", "effective_date": DAY.isoformat(),
+        "warehouse": "", "action": "post", "lines-TOTAL_FORMS": "1", "lines-INITIAL_FORMS": "0",
+        "lines-0-product": o.sack.pk, "lines-0-quantity": "10", "lines-0-price": "12,50",
+        **overrides,
+    }
+
+
+def test_order_receives_whole_empty_sacks_on_raw_side(office):
+    Warehouse.objects.create(code="fg2", name="Готовая продукция", kind=Warehouse.Kind.FINISHED)
+    order = _sack_order(office)
+    url = reverse("receipt_create")
+    data = dict(order=order.pk, purchase_line=order.lines.get().pk, warehouse="", action="post",
+                effective_date=DAY.isoformat(), quantity="12.5")
+    assert office.client.post(url, data).status_code == 200
+    assert not GoodsReceipt.objects.exists()
+    data["quantity"] = "12"
+    assert office.client.post(url, data).status_code == 302
+    receipt = GoodsReceipt.objects.get()
+    assert receipt.warehouse == office.raw
+    assert receipt.lines.get().purchase_line == order.lines.get()
+    assert stock_qty(office.sack, office.raw.locations.get())[0] == 12
+
+
+def test_group_invoice_preview_multiple_products_and_duplicate(office):
+    o = office
+    o.supplier.is_group = True
+    o.supplier.save()
+    extra = Product.objects.create(sku="SACK25", name="Мешок 25 кг", category=o.sack.category, unit="PCS")
+    url = reverse("incoming_invoice")
+    page = o.client.get(url).content.decode()
+    assert "предприятие группы" in page and "Мешок 25 кг" in page
+    assert o.wheat.name not in page
+    data = _incoming(o, **{"lines-TOTAL_FORMS": "2", "lines-1-product": extra.pk, "lines-1-quantity": "3",
+                           "lines-1-price": "1.2350"})
+    preview = o.client.post(url, {**data, "action": "preview"})
+    assert preview.context["total"] == Decimal("128.71")
+    assert not GoodsReceipt.objects.exists()
+    response = o.client.post(url, data, follow=True)
+    receipt = GoodsReceipt.objects.get()
+    assert receipt.invoice_number in response.content.decode()
+    assert receipt.invoice_number in o.client.get(reverse("receipt_list"), {"q": "АС-15"}).content.decode()
+    assert receipt.lines.count() == 2
+    assert not receipt.lines.filter(purchase_line__isnull=False).exists()
+    assert stock_qty(o.sack)[0] == 10 and stock_qty(extra)[0] == 3
+    assert party_amount(o.supplier, "payable", "we_owe", "KGS") == Decimal("128.71")
+    duplicate = o.client.post(url, {**data, "invoice_number": "  ас-15 "})
+    assert "уже есть" in duplicate.content.decode()
+    assert GoodsReceipt.objects.count() == 1
+    assert stock_qty(o.sack)[0] == 10
+
+
+@pytest.mark.parametrize("error", ["grain", "mixed", "wrong_store", "fractional", "overflow", "ambiguous", "empty"])
+def test_invoice_rejects_all_lines_if_one_is_invalid(office, error):
+    o = office
+    data = _incoming(o)
+    if error == "grain":
+        data["lines-0-product"] = o.wheat.pk
+    elif error == "mixed":
+        data.update({"lines-TOTAL_FORMS": "2", "lines-1-product": o.flour.pk, "lines-1-quantity": "1",
+                     "lines-1-price": "10"})
+    elif error == "wrong_store":
+        data["warehouse"] = o.finished.pk
+    elif error == "fractional":
+        data["lines-0-quantity"] = "1.5"
+    elif error == "overflow":
+        data.update({"lines-0-quantity": "999999999999999", "lines-0-price": "99999999999999"})
+    elif error == "ambiguous":
+        Warehouse.objects.create(code="raw2", name="Второй", kind=Warehouse.Kind.RAW)
+    else:
+        data["lines-0-DELETE"] = "on"
+    response = o.client.post(reverse("incoming_invoice"), data)
+    assert response.status_code == 200
+    assert not GoodsReceipt.objects.exists()
+    assert stock_qty(o.sack)[0] == 0
+    assert party_amount(o.supplier, "payable", "we_owe", "KGS") == 0
+
+
+def test_invoice_correction_keeps_original_warehouse_number_and_payment(office):
+    o = office
+    assert o.client.post(reverse("incoming_invoice"), _incoming(o)).status_code == 302
+    receipt = GoodsReceipt.objects.get()
+    number = receipt.document.number
+    other = Warehouse.objects.create(code="sacks", name="Тара", category=o.sack.category)
+    payment = record_money(operation=CashOperation.objects.get(code="pay-supplier"), account=o.cash, amount="100",
+                           effective_date=DAY, party=o.supplier)
+    assert party_amount(o.supplier, "payable", "we_owe", "KGS") == 25
+    response = o.client.post(reverse("receipt_delete", args=[receipt.pk]), follow=True)
+    assert payment.document.number in response.content.decode()
+    assert GoodsReceipt.objects.filter(pk=receipt.pk).exists()
+    url = reverse("incoming_edit", args=[receipt.pk])
+    assert number in o.client.get(url).content.decode()
+    data = _incoming(o, **{"lines-INITIAL_FORMS": "1", "lines-0-quantity": "12", "warehouse": o.raw.pk})
+    assert o.client.post(url, data).status_code == 302
+    receipt.refresh_from_db()
+    assert receipt.document.number == number
+    assert stock_qty(o.sack, o.raw.locations.get())[0] == 12
+    assert stock_qty(o.sack, other.locations.get())[0] == 0
+    assert party_amount(o.supplier, "payable", "we_owe", "KGS") == 50
+    assert party_amount(o.supplier, "payable", "they_owe", "KGS") == 0
+    assert receipt.document.allocations.get().they_owe.document_id == payment.document_id
+
+
+def test_invoice_specific_payment_and_supplier_advance(office):
+    o = office
+    record_money(operation=CashOperation.objects.get(code="pay-supplier"), account=o.cash, amount="25",
+                 effective_date=DAY, party=o.supplier)
+    assert o.client.post(reverse("incoming_invoice"), _incoming(o)).status_code == 302
+    receipt = GoodsReceipt.objects.get()
+    assert party_amount(o.supplier, "payable", "we_owe", "KGS") == 100
+    assert party_amount(o.supplier, "payable", "they_owe", "KGS") == 0
+    item = receipt.document.open_items.get()
+    url = reverse("payment_create")
+    data = {"supplier": o.supplier.pk, "account": o.cash.pk}
+    field = f"alloc-item-{item.pk}"
+    page = o.client.get(url, data).content.decode()
+    assert field in page and receipt.invoice_number in page
+    response = o.client.post(url, {**data, field: "100", "amount": "100", "action": "post",
+                                   "effective_date": DAY.isoformat()}, follow=True)
+    assert response.redirect_chain
+    assert party_amount(o.supplier, "payable", "we_owe", "KGS") == 0
+    assert stock_qty(o.sack)[0] == 10
+
+
+def test_invoice_resale_product_and_delete(office):
+    from apps.ui.selling import _catalog
+
+    o = office
+    store = Warehouse.objects.create(code="resale", name="На продажу", kind=Warehouse.Kind.FINISHED)
+    category = ProductCategory.objects.create(code="OIL", name="Масло", kind="RAW")
+    data = dict(sku="OIL", name="Масло", category=category.pk, unit="PCS", receipt_warehouse=store.pk,
+                for_resale="on", active="on")
+    assert o.client.post(reverse("product_create"), data).status_code == 302
+    oil = Product.objects.get(sku="OIL")
+    assert oil in _catalog().products and o.sack not in _catalog().products
+    data = _incoming(o, **{"lines-0-product": oil.pk})
+    assert o.client.post(reverse("incoming_invoice"), data).status_code == 302
+    receipt = GoodsReceipt.objects.get()
+    assert receipt.warehouse == store
+    assert stock_qty(oil, store.locations.get())[0] == 10
+    assert o.client.post(reverse("receipt_delete", args=[receipt.pk])).status_code == 302
+    assert not GoodsReceipt.objects.exists()
+    assert stock_qty(oil)[0] == 0
+    assert party_amount(o.supplier, "payable", "we_owe", "KGS") == 0
+
+
+def test_cancel_invoice_keeps_history_and_allows_replacement(office):
+    o = office
+    url = reverse("incoming_invoice")
+    assert o.client.post(url, _incoming(o)).status_code == 302
+    receipt = GoodsReceipt.objects.get()
+    o.client.post(reverse("receipt_reverse", args=[receipt.pk]), {"note": "Ошибка", "effective_date": DAY.isoformat()})
+    assert receipt.document.reversal.note == "Ошибка"
+    assert stock_qty(o.sack)[0] == 0
+    assert party_amount(o.supplier, "payable", "we_owe", "KGS") == 0
+    assert o.client.get(reverse("incoming_edit", args=[receipt.pk])).status_code == 404
+    assert o.client.post(url, _incoming(o)).status_code == 302
+    assert stock_qty(o.sack)[0] == 10
+
+
+def test_cashier_cannot_see_invoice_prices_or_change_it(office):
+    from django.contrib.auth.models import Group
+
+    o = office
+    url = reverse("incoming_invoice")
+    assert o.client.post(url, _incoming(o)).status_code == 302
+    receipt = GoodsReceipt.objects.get()
+    user = User.objects.create_user("cash")
+    user.groups.add(Group.objects.get_or_create(name="cashier")[0])
+    o.client.force_login(user)
+    detail = o.client.get(reverse("receipt_detail", args=[receipt.pk]))
+    assert o.sack.name in detail.content.decode()
+    assert "<th class=\"text-right\">Цена" not in detail.content.decode()
+    assert detail.context["payable"] is None
+    assert o.client.post(url, _incoming(o)).status_code == 403
+    for name in ("incoming_edit", "receipt_delete", "receipt_reverse"):
+        assert o.client.post(reverse(name, args=[receipt.pk]), {"note": "Ошибка"}).status_code == 403
+    assert stock_qty(o.sack)[0] == 10
+
+
+def test_consumed_invoice_cannot_be_removed_by_editing(office):
+    o = office
+    data = _incoming(o, **{"lines-0-product": o.flour.pk})
+    assert o.client.post(reverse("incoming_invoice"), data).status_code == 302
+    receipt = GoodsReceipt.objects.get()
+    sell_and_ship(customer=o.customer, effective_date=date(2026, 11, 21),
+                  lines=[{"product": o.flour, "count": "110", "price": "2000"}])
+    data.update({"lines-INITIAL_FORMS": "1", "lines-0-quantity": "1", "warehouse": o.finished.pk})
+    result = o.client.post(reverse("incoming_edit", args=[receipt.pk]), data)
+    assert result.status_code == 200 and result.context["form"].non_field_errors()
+    assert receipt.lines.get().quantity == 10
+    assert stock_qty(o.flour)[0] == 0
+    assert party_amount(o.supplier, "payable", "we_owe", "KGS") == 125
+
+
+def test_disabled_product_destination_blocks_fallback_to_raw(office):
+    o = office
+    o.sack.receipt_warehouse = Warehouse.objects.create(code="old", name="Закрытый склад", active=False)
+    o.sack.save()
+    response = o.client.post(reverse("incoming_invoice"), _incoming(o))
+    assert "warehouse" in response.context["form"].errors
+    assert not GoodsReceipt.objects.exists()
+
+
+def test_invoice_mixed_units_currency_and_explicit_warehouse(office):
+    o = office
+    second = Warehouse.objects.create(code="r2", name="Второй склад", kind=Warehouse.Kind.RAW)
+    material = Product.objects.create(sku="L", name="Масло наливное", unit="L",
+                                      category=ProductCategory.objects.create(code="LIQUID", name="Жидкости", kind="RAW"))
+    record_money(operation=CashOperation.objects.get(code="pay-supplier"), account=o.cash, amount="25",
+                 effective_date=DAY, party=o.supplier)
+    data = _incoming(o, currency="RUB", warehouse=second.pk,
+                     **{"lines-TOTAL_FORMS": "2", "lines-1-product": material.pk,
+                        "lines-1-quantity": "2,5", "lines-1-price": "20"})
+    assert o.client.post(reverse("incoming_invoice"), data).status_code == 302
+    assert stock_qty(material, second.locations.get())[0] == Decimal("2.5")
+    assert stock_qty(o.sack, second.locations.get())[0] == 10
+    assert party_amount(o.supplier, "payable", "we_owe", "RUB") == 175
+    assert party_amount(o.supplier, "payable", "they_owe", "KGS") == 25
+    receipt = o.client.get(reverse("receipt_list")).context["page"].object_list[0]
+    assert " · " in receipt.accepted_text
+
+
+def test_invoice_removing_a_row_recalculates_stock_and_debt(office):
+    o = office
+    second = Product.objects.create(sku="OTHER", name="Мешок 10 кг", category=o.sack.category, unit="PCS")
+    data = _incoming(o, **{"lines-TOTAL_FORMS": "2", "lines-1-product": second.pk,
+                           "lines-1-quantity": "3", "lines-1-price": "5"})
+    assert o.client.post(reverse("incoming_invoice"), data).status_code == 302
+    receipt = GoodsReceipt.objects.get()
+    data.update({"lines-INITIAL_FORMS": "2", "lines-0-DELETE": "on", "warehouse": o.raw.pk})
+    assert o.client.post(reverse("incoming_edit", args=[receipt.pk]), data).status_code == 302
+    assert receipt.lines.get().product_id == second.pk
+    assert stock_qty(o.sack)[0] == 0 and stock_qty(second)[0] == 3
+    assert party_amount(o.supplier, "payable", "we_owe", "KGS") == 15

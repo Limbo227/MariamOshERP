@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from apps.core.models import Party
+from apps.core.models import Currency, Party
 from apps.core.quantities import q_rate
 from apps.core.services import reverse_document
 from apps.finance.models import (
@@ -312,51 +312,49 @@ def _debt_label(order):
     return number
 
 
+def _payment_target(item):
+    if item.order_id:
+        field = f"alloc-order-{item.order_id}"
+        label = _debt_label(item.order)
+        target = {"order": item.order}
+    else:
+        field = f"alloc-item-{item.pk}"
+        label = f"Накладная №{item.document.receipt.invoice_number} · {item.document.number}"
+        target = {"item": item}
+    return {"field": field, "label": label, "target": target, "left": Decimal("0"), "currency": item.currency}
+
+
 def _open_debts(supplier, currency=None):
-    """One row per this supplier's specification or purchase that still has debt."""
+    """One row per purchase order or direct invoice."""
     items = OpenItem.objects.filter(
+        Q(order__isnull=False) | Q(document__receipt__invoice_currency__in=Currency.values),
         party=supplier,
         side=OpenItem.Side.WE_OWE,
         lane=OpenItem.Lane.PAYABLE,
-        order__isnull=False,
         document__reversal__isnull=True,
-    ).select_related("order__document", "order__contract")
+    ).select_related("order__document", "order__contract", "document__receipt")
     if currency:
         items = items.filter(currency=currency)
     grouped = {}
     for item in items:
         left = item_remaining(item)
-        if left <= 0:
-            continue
-        row = grouped.get(item.order_id)
-        if row is None:
-            order = item.order
-            row = {"order": order, "left": Decimal("0"), "currency": item.currency, "label": _debt_label(order)}
-            grouped[item.order_id] = row
-        row["left"] += left
-    return sorted(
-        grouped.values(),
-        key=lambda row: (
-            row["order"].contract.number if row["order"].contract_id else "",
-            row["order"].specification_number,
-            row["order"].document.number,
-        ),
-    )
+        if left > 0:
+            target = _payment_target(item)
+            grouped.setdefault(target["field"], target)["left"] += left
+    return sorted(grouped.values(), key=lambda row: row["label"])
 
 
 def _allocations(post, debts):
     chosen = []
-    orders = {row["order"].pk: row["order"] for row in debts}
+    targets = {row["field"]: row["target"] for row in debts}
     for key, raw in post.items():
-        if not key.startswith("alloc-order-") or not str(raw).strip():
+        if not key.startswith(("alloc-order-", "alloc-item-")) or not str(raw).strip():
             continue
-        tail = key.rsplit("-", 1)[-1]
-        order = orders.get(int(tail)) if tail.isdigit() else None
-        if order is None:
-            continue
+        if key not in targets:
+            raise ValidationError("Этот долг уже закрыт или относится к другому поставщику или валюте.")
         amount = money_field("Сумма").clean(raw)
         if amount > 0:
-            chosen.append({"order": order, "amount": amount})
+            chosen.append({**targets[key], "amount": amount})
     return chosen
 
 
@@ -512,7 +510,7 @@ def payment_create(request):
         account = form.cleaned_data.get("account") if form.is_valid() else account
     if request.method == "POST":
         for row in debts:
-            row["value"] = request.POST.get(f"alloc-order-{row['order'].pk}", "")
+            row["value"] = request.POST.get(row["field"], "")
     return render(
         request,
         "ui/payment_form.html",
@@ -766,21 +764,19 @@ def _money_initial(money):
 def _payment_debts(money, supplier, account):
     """Open debts this payment may close: the ones still open plus what this payment closes now."""
     currency = account.currency if account is not None else money.account.currency
-    rows = {row["order"].pk: row for row in _open_debts(supplier, currency)} if supplier else {}
+    rows = {row["field"]: row for row in _open_debts(supplier, currency)} if supplier else {}
     if supplier is not None and supplier.pk == money.party_id:
         own = (
             Allocation.objects.filter(document=money.document, reversal_of__isnull=True, reversal__isnull=True)
-            .select_related("we_owe__order__document", "we_owe__order__contract")
+            .select_related("we_owe__order__document", "we_owe__order__contract", "we_owe__document__receipt")
             .order_by("pk")
         )
         for allocation in own:
-            order = allocation.we_owe.order
-            if order is None or allocation.we_owe.currency != currency:
+            item = allocation.we_owe
+            if item.currency != currency or (not item.order_id and not hasattr(item.document, "receipt")):
                 continue
-            row = rows.get(order.pk)
-            if row is None:
-                row = {"order": order, "left": Decimal("0"), "currency": currency, "label": _debt_label(order)}
-                rows[order.pk] = row
+            target = _payment_target(item)
+            row = rows.setdefault(target["field"], target)
             row["left"] += allocation.amount
             row["value"] = format_money(row.get("value_amount", Decimal("0")) + allocation.amount)
             row["value_amount"] = row.get("value_amount", Decimal("0")) + allocation.amount
@@ -832,7 +828,7 @@ def money_detail(request, pk):
             debts = _payment_debts(money, supplier, account)
             if request.method == "POST":
                 for row in debts:
-                    row["value"] = request.POST.get(f"alloc-order-{row['order'].pk}", "")
+                    row["value"] = request.POST.get(row["field"], "")
         if effect == CashOperation.Effect.CONVERT and request.method == "POST":
             preview = _convert_preview(request.POST)
         if request.method == "POST" and request.POST.get("action") == "post" and form.is_valid():

@@ -182,7 +182,7 @@ def _locked_payable_items(party):
         return []
     return list(
         OpenItem.objects.select_for_update(of=("self",))
-        .select_related("order")
+        .select_related("order", "document")
         .filter(pk__in=ids)
         .order_by("effective_date", "pk")
     )
@@ -279,16 +279,17 @@ def _settle_on(document, party, *, allocations, fifo, currency=None, allow_empty
     payments = _remaining_entries(items, OpenItem.Side.THEY_OWE)
     debts = _remaining_entries(items, OpenItem.Side.WE_OWE)
     if fifo:
-        linked = [row for row in debts if row["item"].order_id]
-        currencies = {row["item"].order.currency for row in linked}
+        # Direct invoices also have receipt debt. Opening balances stay outside this queue.
+        linked = [row for row in debts if row["item"].order_id or row["item"].document.kind == Document.Kind.RECEIPT]
+        currencies = {row["item"].currency for row in linked}
         if currency is None and len(currencies) > 1:
             raise ValidationError("Укажите валюту зачёта.")
         chosen = currency or next(iter(currencies), None)
         if chosen is None:
             if not allow_empty:
-                raise ValidationError("Нет открытого долга по спецификациям.")
+                raise ValidationError("Нет открытого долга по приёмкам.")
             return
-        linked = [row for row in linked if row["item"].order.currency == chosen and row["item"].currency == chosen]
+        linked = [row for row in linked if row["item"].currency == chosen]
         same_currency = [row for row in payments if row["item"].currency == chosen]
         allocated = _consume(document, same_currency, linked)
         if not allocated and not allow_empty:

@@ -17,6 +17,8 @@
     <div><dt class="text-xs text-slate-500">Как учитывается</dt><dd>{{ product.get_kind_display }}</dd></div>
     <div><dt class="text-xs text-slate-500">Единица</dt><dd>{{ product.get_unit_display }}</dd></div>
     <div><dt class="text-xs text-slate-500">Фасовка</dt><dd>{{ product.pack_label|default:"—" }}</dd></div>
+    <div><dt class="text-xs text-slate-500">Склад приёмки</dt><dd>{{ product.receipt_warehouse|default:"По типу и назначению" }}{% if product.receipt_warehouse and not product.receipt_warehouse.active %} (отключён){% endif %}</dd></div>
+    <div><dt class="text-xs text-slate-500">Продажа</dt><dd>{% if product.kind == 'FINISHED' or product.for_resale %}Разрешена{% else %}Отключена{% endif %}</dd></div>
     <div><dt class="text-xs text-slate-500">На складе</dt><dd class="tabular-nums">{% for row in stock %}{{ row }}{% if not forloop.last %}, {% endif %}{% empty %}0{% endfor %}</dd></div>
     <div><dt class="text-xs text-slate-500">Состояние</dt><dd>{% if product.active %}Активен{% else %}Отключён{% endif %}</dd></div>
   </dl>

@@ -29,7 +29,7 @@
               <p class="text-xs text-slate-500">Пустые поля — оплата закроет самые ранние приёмки сама. Что не ушло в долг, останется авансом.</p>
               {% for row in debts %}
                 <label class="block text-sm">{{ row.label }} — долг {{ row.left|money }} {{ row.currency }}
-                  <input name="alloc-order-{{ row.order.pk }}" inputmode="decimal" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" placeholder="Сколько закрыть" value="{{ row.value|default:'' }}">
+                  <input name="{{ row.field }}" inputmode="decimal" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" placeholder="Сколько закрыть" value="{{ row.value|default:'' }}">
                 </label>
               {% endfor %}
             </fieldset>
