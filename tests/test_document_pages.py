@@ -289,18 +289,15 @@ def test_receipt_supplier_with_only_specifications(office, role):
     url = reverse("receipt_create")
     listing = o.client.get(url).content.decode()
     assert o.supplier.name in listing
-    assert (o.grain_supplier.name in listing) == (role != "cashier")
-    # An order selected before switching suppliers must not remain available.
+    assert o.grain_supplier.name not in listing
+    # A stale selection cannot expose an order belonging to the previous supplier.
     page = o.client.get(url, {"supplier": o.grain_supplier.pk, "order": other_order.pk})
     assert page.context["order"] is None and not page.context["orders"]
-    link = f'{reverse("shipment_list")}?supplier={o.grain_supplier.pk}&amp;status=DRAFT'
+    assert page.context["shipment_drafts"] is None
     if role == "cashier":
-        assert link not in page.content.decode()
         assert o.client.get(url, {"order": shipment.order_id}).context["order"] is None
     else:
-        assert link in page.content.decode()
-        assert "Открыть черновики поставок (1)" in page.content.decode()
-        assert shipment.order.document.number not in page.content.decode()
+        assert o.grain_supplier in o.client.get(reverse("shipment_list")).context["suppliers"]
     assert not GoodsReceipt.objects.exists()
 
 
@@ -314,11 +311,49 @@ def test_receipt_mixed_supplier_keeps_ordinary_order_and_shipment_link(office):
     assert response.context["orders"] == [order]
     assert response.context["order"] == order
     assert response.context["shipment_drafts"] == 1
+    assert "Открыть черновики поставок (1)" in response.content.decode()
+    for name in ("shipment_list", "wheat_summary", "purchase_list", "materials_monitor", "receipt_create"):
+        assert list(o.client.get(reverse(name)).context["suppliers"]) == [o.supplier]
     post_shipment(shipment)
     page = o.client.get(url, {"supplier": o.supplier.pk})
     assert page.context["shipment_drafts"] == 0
     assert "Все поставки этого поставщика" in page.content.decode()
     assert "Открыть черновики" not in page.content.decode()
+
+
+def test_purchase_filters_separate_orders_and_specifications_but_keep_shared_lists(office):
+    o = office
+    shipment = _wheat_shipment(o)
+    order = _sack_order(o)
+    _sack_order(o)
+    new = Party.objects.create(name="Новый поставщик", is_supplier=True)
+    for name in ("wheat_summary", "shipment_list"):
+        page = o.client.get(reverse(name))
+        assert list(page.context["suppliers"]) == [o.grain_supplier]
+    for name in ("materials_monitor", "purchase_list", "receipt_create"):
+        page = o.client.get(reverse(name))
+        assert list(page.context["suppliers"]) == [o.supplier]
+        assert shipment.order.document.number not in page.content.decode()
+        assert order.document.number in page.content.decode()
+    for name in ("incoming_invoice", "contract_create", "purchase_create"):
+        form = o.client.get(reverse(name)).context["form"]
+        assert set(form.fields["supplier"].queryset) == {o.supplier, o.grain_supplier, new}
+    listing = o.client.get(reverse("receipt_list"))
+    assert set(listing.context["suppliers"]) == {o.supplier, o.grain_supplier, new}
+    report = o.client.get(reverse("report_procurement"))
+    assert {order.pk, shipment.order_id} <= {row.pk for row in report.context["page"]}
+
+
+def test_completed_orders_stay_in_journals_but_not_the_receiving_picker(office):
+    from apps.procurement.models import PurchaseOrder
+
+    o = office
+    order = _sack_order(o)
+    PurchaseOrder.objects.filter(pk=order.pk).update(operational_status=PurchaseOrder.OperationalStatus.COMPLETED)
+    for name in ("materials_monitor", "purchase_list"):
+        assert list(o.client.get(reverse(name)).context["suppliers"]) == [o.supplier]
+    page = o.client.get(reverse("receipt_create"))
+    assert not page.context["suppliers"] and not page.context["orders"]
 
 
 def test_shipment_chooses_between_universal_warehouses_only_when_posting(office):

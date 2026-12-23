@@ -34,6 +34,7 @@ from apps.ui.fields import (
 from apps.ui.figures import fill_percent, order_figures, specification_statement
 from apps.ui.formatting import format_money, format_qty, unit_label
 from apps.ui.http import erp_page, error_text, pager, remember_list, stored_back
+from apps.ui.queries import suppliers_for_orders
 
 
 class ContractForm(StyledModelForm):
@@ -219,19 +220,15 @@ def _attach_figures(orders):
 @erp_page
 def purchase_list(request):
     remember_list(request, "purchases")
-    qs = _orders()
+    qs = _orders().filter(contract__isnull=True)
+    suppliers = suppliers_for_orders(qs)
     q = request.GET.get("q", "").strip()
     supplier = request.GET.get("supplier", "")
     status = request.GET.get("status", "")
     date_from = parse_day(request.GET.get("date_from", ""))
     date_to = parse_day(request.GET.get("date_to", ""))
     if q:
-        qs = qs.filter(
-            Q(document__number__icontains=q)
-            | Q(supplier__name__icontains=q)
-            | Q(specification_number__icontains=q)
-            | Q(contract__number__icontains=q)
-        )
+        qs = qs.filter(Q(document__number__icontains=q) | Q(supplier__name__icontains=q))
     if supplier:
         qs = qs.filter(supplier_id=supplier)
     if status == "open":
@@ -255,7 +252,7 @@ def purchase_list(request):
             "status": status,
             "date_from": date_from,
             "date_to": date_to,
-            "suppliers": Party.objects.filter(is_supplier=True).order_by("name"),
+            "suppliers": suppliers,
         },
     )
 

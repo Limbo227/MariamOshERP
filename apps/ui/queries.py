@@ -17,6 +17,17 @@ OPERATION_LIMIT = 8
 INCOMING = (Shipment.Status.DRAFT,)
 
 
+def suppliers_for_orders(orders):
+    """Use actual orders so a supplier with no purchases cannot match a null contract."""
+    return Party.objects.filter(
+        is_supplier=True, pk__in=orders.order_by().values("supplier_id")
+    ).order_by("name", "pk")
+
+
+def specification_suppliers():
+    return suppliers_for_orders(PurchaseOrder.objects.filter(contract__isnull=False))
+
+
 def _reversed(field="document_id"):
     return Exists(Document.objects.filter(reverses_id=OuterRef(field)))
 

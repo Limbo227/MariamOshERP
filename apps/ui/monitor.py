@@ -19,6 +19,7 @@ from apps.procurement.reports import shipment_purchase_amount, specification_pro
 from apps.ui.fields import parse_day
 from apps.ui.figures import fill_percent, order_figures
 from apps.ui.http import erp_page, pager, remember_list
+from apps.ui.queries import specification_suppliers, suppliers_for_orders
 
 TONNE = Decimal("1000")
 
@@ -175,8 +176,6 @@ def _groups(rows):
 
 
 def _context(request, rows, page=None, query=""):
-    from apps.core.models import Party
-
     return {
         "groups": _groups(rows),
         "totals": _totals(rows),
@@ -191,7 +190,7 @@ def _context(request, rows, page=None, query=""):
         "date_from": request.GET.get("date_from", ""),
         "date_to": request.GET.get("date_to", ""),
         "sort": request.GET.get("sort", "supplier"),
-        "suppliers": Party.objects.filter(is_supplier=True).order_by("name"),
+        "suppliers": specification_suppliers(),
         "contracts": PurchaseContract.objects.select_related("supplier").order_by("number"),
         "products": Product.objects.filter(kind=Product.Kind.GRAIN, active=True).order_by("name"),
         "stations": RailwayStation.objects.filter(active=True).order_by("name"),
@@ -285,14 +284,13 @@ def wheat_export(request):
 @erp_page
 def materials_monitor(request):
     remember_list(request, "materials")
-    from apps.core.models import Party
-
     qs = (
         PurchaseOrder.objects.filter(contract__isnull=True)
         .select_related("document", "supplier")
         .prefetch_related("lines__product")
         .order_by("-document__effective_date", "-pk")
     )
+    suppliers = suppliers_for_orders(qs)
     q = request.GET.get("q", "").strip()
     supplier = request.GET.get("supplier", "")
     category = request.GET.get("category", "")
@@ -324,7 +322,7 @@ def materials_monitor(request):
             "category": category,
             "status": status,
             "statuses": PurchaseOrder.OperationalStatus.choices,
-            "suppliers": Party.objects.filter(is_supplier=True).order_by("name"),
+            "suppliers": suppliers,
             "categories": ProductCategory.objects.order_by("name"),
         },
     )
