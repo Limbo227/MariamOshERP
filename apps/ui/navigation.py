@@ -41,7 +41,7 @@ BLOCKS = [
                     ("purchase_list", "Заказы поставщикам"),
                     ("receipt_list", "Приёмки"),
                 ],
-                "create": [("purchase_create", "Заказ поставщику"), ("receipt_create", "Приёмка")],
+                "create": [("purchase_create", "Заказ поставщику"), ("receipt_create", "Приёмка по заказу"), ("incoming_invoice", "Приходная накладная")],
             },
             {
                 "label": "Отчёты",
@@ -92,7 +92,7 @@ BLOCKS = [
             {
                 "label": "Склад",
                 "items": [("stock_list", "Остатки"), ("move_list", "Движения"), ("receipt_list", "Приёмки")],
-                "create": [("receipt_create", "Приёмка")],
+                "create": [("receipt_create", "Приёмка по заказу"), ("incoming_invoice", "Приходная накладная")],
             },
             {"label": "Отчёты", "items": [("report_stock", "Движение запасов")]},
         ],

@@ -11,10 +11,28 @@ from apps.inventory.models import (
     GoodsIssue,
     GoodsReceipt,
     IssueLine,
+    Product,
     ReceiptLine,
     StockMove,
     StockPosition,
+    Warehouse,
 )
+
+
+def receipt_warehouse_ids(product, warehouses):
+    """Return equally suitable active stores, in order of preference by product, type, then purpose."""
+    active = [w for w in warehouses if w.active and w.category_id in (None, product.category_id)]
+    if product.receipt_warehouse_id:
+        # A disabled explicit destination must not silently send resale goods to the raw store.
+        return [w.pk for w in active if w.pk == product.receipt_warehouse_id]
+    exact = [w.pk for w in active if w.category_id and w.category_id == product.category_id]
+    side = Warehouse.Kind.FINISHED if product.kind == Product.Kind.FINISHED else Warehouse.Kind.RAW
+    return exact or [w.pk for w in active if w.category_id is None and w.kind == side]
+
+
+def receipt_warehouses(product):
+    active = Warehouse.objects.filter(active=True).order_by("name", "pk")
+    return active.filter(pk__in=receipt_warehouse_ids(product, active))
 
 
 def lock_positions(pairs):
@@ -302,6 +320,12 @@ def repost_receipt(receipt, *, actor=None, take_advances=False):
         raise ValidationError("Эта приёмка создана поставкой. Проведите саму поставку.")
     if document.stock_moves.exists() or document.open_items.exists():
         raise ValidationError("У черновика уже есть проводки.")
+    if receipt.invoice_currency:
+        from apps.inventory.invoices import post_invoice
+
+        Party.objects.select_for_update().get(pk=receipt.supplier_id)
+        receipt.document = document
+        return post_invoice(receipt)
     lines = list(receipt.lines.select_related("product", "location", "purchase_line__order__document"))
     if not lines:
         raise ValidationError("В приёмке нет строк.")
@@ -388,6 +412,8 @@ def update_receipt(receipt, *, warehouse, effective_date, quantity, bags=None, n
 
     receipt = GoodsReceipt.objects.select_related("document", "supplier").get(pk=receipt.pk)
     document = receipt.document
+    if receipt.invoice_currency:
+        raise ValidationError("Откройте приходную накладную для исправления.")
     refuse_shipment_receipt(document)
     if Document.objects.filter(reverses=document).exists():
         raise ValidationError("Приёмка отменена и остаётся в журнале. Изменить её нельзя.")

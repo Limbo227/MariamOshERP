@@ -24,9 +24,9 @@
     </form>
     <div class="space-y-4">
       {% if shipment.status == "DRAFT" %}
-        <p class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">Черновик не меняет склад и долг. Когда вагоны пришли — укажите дату приёмки и нажмите «Провести и закрыть»: вес по документам встанет на склад, долг поставщику запишется по цене спецификации.</p>
+        <p class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">Черновик не меняет склад и долг. Когда вагоны пришли, укажите дату приёмки, проверьте склад и нажмите «Провести и закрыть». Товар поступит на склад, а долг поставщику рассчитается по цене спецификации.</p>
       {% else %}
-        <p class="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm">Поставка проведена — это и есть приёмка: зерно на складе, долг поставщику записан. Поля можно изменить и провести заново.</p>
+        <p class="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm">Поставка проведена. Склад приёмки — <strong>{{ shipment.receipt.warehouse.name }}</strong>. Чтобы выбрать другой склад, сначала отмените проведение.</p>
       {% endif %}
       <dl class="card grid gap-4 p-5 sm:grid-cols-2">
         <div><dt class="text-xs text-slate-500">Спецификация</dt><dd><a class="underline" href="{% url 'purchase_detail' shipment.order.pk %}">{% if shipment.order.specification_number %}№{{ shipment.order.specification_number }}{% else %}{{ shipment.order.document.number }}{% endif %}</a></dd></div>

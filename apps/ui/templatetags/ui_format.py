@@ -113,7 +113,7 @@ SECTIONS = {
         "shipment_delete",
         "specification_status",
     },
-    "goods": {"materials_monitor", "purchase_list", "purchase_create", "receipt_list", "receipt_create", "receipt_detail", "receipt_delete"},
+    "goods": {"materials_monitor", "purchase_list", "purchase_create", "receipt_list", "receipt_create", "receipt_detail", "receipt_delete", "incoming_invoice", "incoming_edit"},
     "finance": {
         "finance_home",
         "payment_create",

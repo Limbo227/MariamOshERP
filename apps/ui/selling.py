@@ -28,11 +28,12 @@ from apps.ui import related
 from apps.ui.fields import parse_day
 from apps.ui.formatting import format_money, format_price, format_qty
 from apps.ui.http import erp_page, error_text, pager
-from apps.ui.lines import Catalog, blank_rows, finished_products, read_rows, to_number
+from apps.ui.lines import Catalog, blank_rows, read_rows, to_number
 
 
 def _catalog():
-    return Catalog(finished_products(), with_prices=True)
+    products = Product.objects.filter(Q(kind=Product.Kind.FINISHED) | Q(for_resale=True), active=True)
+    return Catalog(products.order_by("name"), with_prices=True)
 
 
 def _method_of(account):

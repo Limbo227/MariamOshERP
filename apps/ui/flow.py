@@ -16,8 +16,14 @@ from apps.core.quantities import line_amount
 from apps.core.services import reverse_document
 from apps.finance.models import OpenItem
 from apps.finance.queries import item_remaining
+from apps.inventory.checks import ensure_whole
 from apps.inventory.models import GoodsReceipt, Product, ReceiptLine, StorageLocation, Warehouse
-from apps.inventory.services import record_receipt, update_receipt
+from apps.inventory.services import (
+    receipt_warehouse_ids,
+    receipt_warehouses,
+    record_receipt,
+    update_receipt,
+)
 from apps.procurement.models import PurchaseOrder, RailwayStation, Shipment
 from apps.procurement.services import (
     change_shipment,
@@ -25,7 +31,9 @@ from apps.procurement.services import (
     post_shipment,
     record_shipment,
     remove_shipment,
+    specification_line,
     unpost_shipment,
+    update_shipment,
 )
 from apps.quality.services import wagon_states
 from apps.ui.access import has_right
@@ -36,6 +44,7 @@ from apps.ui.http import (
     cancel_request,
     erp_page,
     error_text,
+    forbidden,
     pager,
     show_cancelled,
     without_cancelled,
@@ -54,6 +63,12 @@ class ShipmentForm(StyledForm):
     departure_date = date_field("Дата отправления", required=False)
     wagon_number = forms.CharField(label="Номер вагона", required=False)
     arrival_date = date_field("Дата приёмки", required=False)
+    warehouse = forms.ModelChoiceField(
+        label="Склад приёмки",
+        queryset=Warehouse.objects.none(),
+        required=False,
+        error_messages={"invalid_choice": "Выберите действующий склад для товара этой спецификации."},
+    )
     declaration = forms.CharField(label="Номер декларации (ГТД)", required=False, max_length=60)
     notes = forms.CharField(label="Заметка", required=False, widget=forms.Textarea)
 
@@ -64,7 +79,11 @@ class ShipmentForm(StyledForm):
         )
         # Shipments carry wheat by contract specification; open specifications only, plus the current one.
         open_specs = Q(contract__isnull=False, operational_status=PurchaseOrder.OperationalStatus.IN_PROGRESS)
-        orders = orders.filter(open_specs | Q(pk=current.pk)) if current is not None else orders.filter(open_specs)
+        orders = orders.filter(open_specs | Q(pk=current.order_id)) if current is not None else orders.filter(open_specs)
+        if current is None or current.status != Shipment.Status.DRAFT:
+            del self.fields["warehouse"]
+        elif not self.is_bound:
+            self._set_warehouses(current.order)
         if fixed_order is not None:
             orders = PurchaseOrder.objects.select_related("document", "supplier", "contract")
             orders = orders.filter(pk=fixed_order.pk)
@@ -85,6 +104,38 @@ class ShipmentForm(StyledForm):
         self.fields["wagon_number"].help_text = (
             "Если вагон один. Для нескольких вагонов номера и вес каждого вводятся в карточке поставки."
         )
+
+    _multiple_warehouses = False
+
+    def _set_warehouses(self, order):
+        field = self.fields["warehouse"]
+        lines = list(order.lines.all())
+        if len(lines) != 1:
+            field.help_text = "Провести можно только спецификацию с одним товаром."
+            return
+        field.queryset = receipt_warehouses(lines[0].product)
+        choices = list(field.queryset[:2])
+        if len(choices) == 1:
+            field.initial = choices[0].pk
+            field.empty_label = None
+        elif choices:
+            field.help_text = "Выберите склад перед проведением. В черновике выбор не сохраняется."
+            self._multiple_warehouses = True
+        else:
+            field.help_text = "Нет активного склада для этого товара. Проверьте склад в карточке товара и справочник складов."
+
+    def clean_order(self):
+        order = self.cleaned_data["order"]
+        if "warehouse" in self.fields:
+            # The specification can change in the same submission as the posting.
+            self._set_warehouses(order)
+        return order
+
+    def clean_warehouse(self):
+        warehouse = self.cleaned_data["warehouse"]
+        if self._multiple_warehouses and not warehouse and self.data.get("action") == "post":
+            raise forms.ValidationError("Выберите склад приёмки.")
+        return warehouse
 
     def clean(self):
         cleaned = super().clean()
@@ -125,15 +176,26 @@ class ReceiptForm(StyledForm):
         self.fields["purchase_line"].label_from_instance = (
             lambda line: f"{line.product.name}, заказано {format_qty(line.quantity)} {unit_label(line.product.unit)}"
         )
-        warehouses = Warehouse.objects.filter(active=True)
+        warehouses = list(Warehouse.objects.filter(active=True).order_by("name", "pk"))
+        self.store_options = {
+            str(line.pk): {"stores": receipt_warehouse_ids(line.product, warehouses), "unit": unit_label(line.product.unit)}
+            for line in lines
+        }
         if len(lines) == 1:
             self.fields["purchase_line"].initial = lines[0].pk
-            category = lines[0].product.category_id
-            warehouses = warehouses.filter(Q(category__isnull=True) | Q(category_id=category))
-            self.fields["quantity"].label = f"Фактически принято, {unit_label(lines[0].product.unit)}"
-        self.fields["warehouse"].queryset = warehouses.order_by("name")
-        if warehouses.count() == 1:
-            self.fields["warehouse"].initial = warehouses.first().pk
+        selected = self["purchase_line"].value()
+        options = self.store_options.get(str(selected))
+        store = self.fields["warehouse"]
+        store.required = False
+        store.queryset = Warehouse.objects.filter(active=True).order_by("name", "pk")
+        if options:
+            self.fields["quantity"].label = f"Фактически принято, {options['unit']}"
+            if len(lines) == 1:
+                store.queryset = store.queryset.filter(pk__in=options["stores"])
+            if len(options["stores"]) == 1:
+                store.initial = options["stores"][0]
+            elif not options["stores"] and len(lines) == 1:
+                store.help_text = "Нет подходящего активного склада. Проверьте назначение склада и карточку товара."
         self.fields["location"].queryset = StorageLocation.objects.filter(active=True, warehouse__active=True).select_related(
             "warehouse"
         )
@@ -152,11 +214,27 @@ class ReceiptForm(StyledForm):
             self.add_error(None, "Заказ выполнен. Верните его в работу, чтобы принять ещё товар.")
         if line and line.order_id != self.order.pk:
             self.add_error("purchase_line", "Строка не относится к выбранной закупке.")
+        if line and "warehouse" not in self.errors:
+            allowed = self.store_options[str(line.pk)]["stores"]
+            if self.initial.get("warehouse"):
+                # Keep the original store available on old documents regardless of new defaults.
+                if not warehouse:
+                    self.add_error("warehouse", "Укажите склад приёмки.")
+            elif not warehouse and len(allowed) == 1:
+                warehouse = cleaned["warehouse"] = self.fields["warehouse"].queryset.get(pk=allowed[0])
+            elif not allowed:
+                self.add_error("warehouse", "Нет подходящего активного склада для этого товара.")
+            elif not warehouse or warehouse.pk not in allowed:
+                self.add_error("warehouse", "Выберите подходящий склад для товара.")
         if location and warehouse and location.warehouse_id != warehouse.id:
             self.add_error("location", "Место хранения не относится к выбранному складу.")
         cleaned["bags"] = None
         if line and quantity is not None:
             product = line.product
+            try:
+                ensure_whole(product, quantity)
+            except ValidationError as exc:
+                self.add_error("quantity", exc)
             if product.unit == Product.Unit.KG and product.package_kg:
                 bags = quantity / product.package_kg
                 if bags != bags.to_integral_value():
@@ -335,7 +413,7 @@ def _shipment_form(shipment, data=None):
         "declaration": shipment.declaration,
         "notes": shipment.notes,
     }
-    form = ShipmentForm(data, initial=initial, current=shipment.order)
+    form = ShipmentForm(data, initial=initial, current=shipment)
     form.fields["wagon_number"].disabled = True
     form.fields["wagon_number"].help_text = "Номера и вес вагонов — в таблице «Вагоны» ниже."
     form.fields["arrival_date"].help_text = "Нужна, чтобы провести поставку."
@@ -365,7 +443,7 @@ def shipment_detail(request, pk):
             with transaction.atomic():
                 saved = change_shipment(shipment, actor=request.user, **values)
                 if action == "post" and saved.status == Shipment.Status.DRAFT:
-                    post_shipment(saved, actor=request.user)
+                    post_shipment(saved, warehouse=data.get("warehouse"), actor=request.user)
         except ValidationError as exc:
             form.add_error(None, error_text(exc))
         else:
@@ -487,16 +565,19 @@ def shipment_status(request, pk):
             unpost_shipment(shipment, actor=request.user)
             messages.success(request, "Выполнение отменено. Поставка снова черновик.")
         elif action == "post":
-            if request.POST.get("arrival_date"):
-                from apps.procurement.services import update_shipment
-
-                update_shipment(
-                    shipment,
-                    arrival_date=request.POST.get("arrival_date"),
-                    notes=request.POST.get("notes"),
-                    actor=request.user,
-                )
-            post_shipment(shipment, actor=request.user)
+            warehouse = None
+            if request.POST.get("warehouse"):
+                product = specification_line(shipment.order).product
+                warehouse = forms.ModelChoiceField(queryset=receipt_warehouses(product)).clean(request.POST["warehouse"])
+            with transaction.atomic():
+                if request.POST.get("arrival_date"):
+                    update_shipment(
+                        shipment,
+                        arrival_date=request.POST.get("arrival_date"),
+                        notes=request.POST.get("notes"),
+                        actor=request.user,
+                    )
+                post_shipment(shipment, warehouse=warehouse, actor=request.user)
             messages.success(request, "Поставка проведена: товар на складе, долг поставщику создан.")
         else:
             messages.error(request, "Укажите проведение или отмену выполнения.")
@@ -577,7 +658,10 @@ def receipt_list(request):
     date_from = parse_day(request.GET.get("date_from", ""))
     date_to = parse_day(request.GET.get("date_to", ""))
     if q:
-        qs = qs.filter(Q(document__number__icontains=q) | Q(supplier__name__icontains=q))
+        qs = qs.filter(
+            Q(document__number__icontains=q) | Q(supplier__name__icontains=q)
+            | Q(invoice_number__icontains=q) | Q(lines__product__name__icontains=q)
+        ).distinct()
     if supplier:
         qs = qs.filter(supplier_id=supplier)
     if date_from:
@@ -600,14 +684,13 @@ def receipt_list(request):
     for row in rows:
         row.is_cancelled = row.pk in cancelled_ids
         row.shipment_id = shipment_of.get(row.pk)
-    totals = {
-        row["receipt_id"]: row["total"]
-        for row in ReceiptLine.objects.filter(receipt_id__in=[item.pk for item in rows])
-        .values("receipt_id")
-        .annotate(total=Sum("quantity"))
-    }
+    totals = {}
+    for line in (ReceiptLine.objects.filter(receipt_id__in=[item.pk for item in rows])
+                 .values("receipt_id", "product__unit").annotate(total=Sum("quantity")).order_by("product__unit")):
+        value = f"{format_qty(line['total'])} {unit_label(line['product__unit'])}"
+        totals.setdefault(line["receipt_id"], []).append(value)
     for row in rows:
-        row.accepted_qty = totals.get(row.pk) or Decimal("0")
+        row.accepted_text = " · ".join(totals.get(row.pk, []))
     page.object_list = rows
     return render(
         request,
@@ -652,7 +735,10 @@ def receipt_create(request):
     preview = None
     context = None
     if order is not None:
-        form = ReceiptForm(request.POST or None, order=order)
+        initial = {}
+        if request.GET.get("line", "").isdigit():
+            initial["purchase_line"] = request.GET["line"]
+        form = ReceiptForm(request.POST or None, order=order, initial=initial)
         if request.method == "POST":
             action = request.POST.get("action")
             if form.is_valid() and action == "post" and (not form.over_note or request.POST.get("confirm_over") == "1"):
@@ -721,9 +807,10 @@ def receipt_detail(request, pk):
     payable = Decimal("0")
     currency = ""
     for line in receipt.lines.select_related("product", "location", "purchase_line__order__document"):
-        amount = line_amount(line.quantity, line.purchase_line.price)
+        price = line.invoice_price if receipt.invoice_currency else line.purchase_line.price
+        amount = line_amount(line.quantity, price)
         payable += amount
-        currency = line.purchase_line.order.currency
+        currency = receipt.invoice_currency or line.purchase_line.order.currency
         lines.append({"line": line, "amount": amount})
     debts = []
     for item in OpenItem.objects.filter(document=receipt.document):
@@ -745,6 +832,8 @@ def receipt_detail(request, pk):
         )
     elif reversal is not None:
         locked = "Приёмка отменена и остаётся в журнале. Изменить или удалить её нельзя."
+    elif receipt.invoice_currency:
+        locked = "Приёмка по накладной без заказа."
     elif len(lines) != 1:
         locked = "Приёмка из нескольких строк. Её можно только удалить и провести заново."
     form = None
@@ -761,10 +850,9 @@ def receipt_detail(request, pk):
         form = ReceiptForm(request.POST or None, initial=initial, order=order)
         form.fields["purchase_line"].disabled = True
         form.fields["purchase_line"].help_text = "Товар и заказ не меняются. Нужен другой — удалите приёмку и проведите новую."
+        allowed = form.store_options[str(line.purchase_line_id)]["stores"]
         form.fields["warehouse"].queryset = Warehouse.objects.filter(
-            Q(active=True, category__isnull=True)
-            | Q(active=True, category_id=line.product.category_id)
-            | Q(pk=receipt.warehouse_id)
+            pk__in=[*allowed, receipt.warehouse_id]
         ).order_by("name")
         if request.method == "POST" and form.is_valid():
             data = form.cleaned_data
@@ -787,6 +875,14 @@ def receipt_detail(request, pk):
                 )
                 return redirect("receipt_list")
     doc_menu = []
+    editable_invoice = bool(receipt.invoice_currency and not reversal and has_right(request.user, PURCHASE_PRICES))
+    if editable_invoice:
+        doc_menu = [
+            {"label": "Изменить накладную", "url": reverse("incoming_edit", args=[receipt.pk])},
+            {"label": "Отменить с записью в журнале…", "url": f"{reverse('receipt_detail', args=[receipt.pk])}?cancel=1#cancel"},
+            {"label": "Удалить", "url": reverse("receipt_delete", args=[receipt.pk]), "post": True,
+             "danger": True, "confirm": "Удалить накладную и снять товар и долг?"},
+        ]
     if not locked:
         doc_menu = [
             {"label": "Заказ", "url": reverse("purchase_detail", args=[lines[0]["line"].purchase_line.order_id])},
@@ -815,7 +911,8 @@ def receipt_detail(request, pk):
             "locked": locked,
             "state": "cancelled" if reversal is not None else "posted",
             "doc_menu": doc_menu,
-            "show_cancel": request.GET.get("cancel") == "1" and not locked,
+            "editable_invoice": editable_invoice,
+            "show_cancel": request.GET.get("cancel") == "1" and (not locked or editable_invoice),
         },
     )
 
@@ -826,6 +923,8 @@ def receipt_delete(request, pk):
     from apps.core.posting import delete_document, refuse_shipment_receipt
 
     receipt = get_object_or_404(GoodsReceipt.objects.select_related("document"), pk=pk)
+    if receipt.invoice_currency and not has_right(request.user, PURCHASE_PRICES):
+        return forbidden(request, PURCHASE_PRICES)
     number = receipt.document.number
     try:
         refuse_shipment_receipt(receipt.document)
@@ -841,6 +940,8 @@ def receipt_delete(request, pk):
 @require_POST
 def receipt_reverse(request, pk):
     receipt = get_object_or_404(GoodsReceipt.objects.select_related("document"), pk=pk)
+    if receipt.invoice_currency and not has_right(request.user, PURCHASE_PRICES):
+        return forbidden(request, PURCHASE_PRICES)
     if Shipment.objects.filter(receipt=receipt).exists():
         messages.error(request, "Эта приёмка создана поставкой. Отмените выполнение поставки.")
         return redirect("receipt_detail", receipt.pk)

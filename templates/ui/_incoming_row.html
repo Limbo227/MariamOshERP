@@ -1,0 +1,8 @@
+<tr{% if row.DELETE.value %} hidden{% endif %}>
+  <td class="min-w-64">{{ row.product }}<span class="text-red-700">{{ row.product.errors }}{{ row.non_field_errors }}</span></td>
+  <td class="min-w-32">{{ row.quantity }}<span class="text-red-700">{{ row.quantity.errors }}</span></td>
+  <td data-unit>—</td>
+  <td class="min-w-32">{{ row.price }}<span class="text-red-700">{{ row.price.errors }}</span></td>
+  <td class="whitespace-nowrap text-right tabular-nums" data-amount>—</td>
+  <td><span hidden>{{ row.DELETE }}</span><button type="button" data-remove class="btn-ghost" aria-label="Удалить строку">×</button></td>
+</tr>

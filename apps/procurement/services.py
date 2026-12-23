@@ -9,8 +9,8 @@ from apps.core.models import AuditEntry, Document, Party
 from apps.core.posting import delete_draft_document, unpost_document
 from apps.core.quantities import line_amount, q_qty
 from apps.core.services import commercial_lines, draft_document, post_document, require_active
-from apps.inventory.models import Product, Warehouse
-from apps.inventory.services import record_receipt
+from apps.inventory.models import Product
+from apps.inventory.services import receipt_warehouses, record_receipt
 from apps.procurement.models import (
     DeliveryTerm,
     PurchaseContract,
@@ -526,9 +526,7 @@ def resolve_warehouse(product, warehouse=None):
     if warehouse is not None:
         require_active(warehouse)
         return warehouse
-    rows = list(Warehouse.objects.filter(active=True).order_by("pk"))
-    exact = [row for row in rows if row.category_id == product.category_id]
-    pool = exact or [row for row in rows if row.category_id is None]
+    pool = list(receipt_warehouses(product)[:2])
     if not pool:
         raise ValidationError("Нет склада для категории этого товара.")
     if len(pool) == 1:
@@ -691,10 +689,12 @@ def change_shipment(shipment, *, actor=None, **changes):
         or (changes.get("arrival_date") is not None and changes["arrival_date"] != shipment.arrival_date)
     )
     if structural:
+        # Keep the original destination even if the warehouse catalogue has changed.
+        warehouse = shipment.receipt.warehouse if shipment.receipt_id else None
         unpost_shipment(shipment, actor=actor)
     shipment = update_shipment(shipment, actor=actor, **changes)
     if structural:
-        shipment = post_shipment(shipment, actor=actor)
+        shipment = post_shipment(shipment, warehouse=warehouse, actor=actor)
     return shipment
 
 

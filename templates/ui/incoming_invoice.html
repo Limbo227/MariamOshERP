@@ -1,0 +1,104 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Приходная накладная{% endblock %}
+{% block breadcrumb %}Приёмки / Приходная накладная{% endblock %}
+{% block heading %}Приходная накладная{% if previous %} · {{ previous.document.number }}{% endif %}{% endblock %}
+{% block content %}
+  {% include "ui/_buying_tabs.html" %}
+  <p class="mb-4 max-w-3xl text-sm text-slate-600">Приёмка без заказа, в том числе от предприятия группы. При проведении товар поступит на склад. Долг возникнет сразу по ценам накладной, доступный аванс зачтётся автоматически. Зерно принимается через поставку.</p>
+  <form id="incoming" method="post" class="space-y-4">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div role="alert" class="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+      {% for field in form %}
+        <div class="text-sm">
+          <label for="{{ field.id_for_label }}" class="font-medium">{{ field.label }}</label>
+          {{ field }}
+          {% if field.errors %}<div class="mt-1 text-red-700">{{ field.errors }}</div>{% endif %}
+          {% if field.name == 'invoice_number' %}<p class="mt-1 text-xs text-slate-500">Номер должен быть уникальным для поставщика в пределах года приёмки.</p>{% endif %}
+          {% if field.name == 'supplier' %}<p class="mt-1 text-xs text-slate-500">В карточке предприятия должна стоять отметка «Поставщик».</p>{% endif %}
+          {% if field.name == 'warehouse' %}<p id="store-hint" class="mt-1 text-xs text-slate-500" aria-live="polite">Один склад на все строки.</p>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+    {{ lines.management_form }}
+    {% if lines.non_form_errors %}<div class="text-sm text-red-700">{{ lines.non_form_errors }}</div>{% endif %}
+    <div class="card overflow-x-auto">
+      <div class="card-head"><h2 class="font-semibold">Товары</h2><button class="btn-ghost" id="add-line" type="button">+ Добавить строку</button></div>
+      <table class="data-table">
+        <thead><tr><th>Товар</th><th>Количество</th><th>Ед.</th><th>Цена за единицу</th><th class="text-right">Сумма</th><th></th></tr></thead>
+        <tbody id="incoming-rows">
+          {% for row in lines %}{% include "ui/_incoming_row.html" %}{% endfor %}
+        </tbody>
+        <tfoot><tr><td colspan="4" class="text-right font-medium">Итого по накладной</td><td class="text-right font-semibold tabular-nums whitespace-nowrap" id="invoice-total">{% if total %}{{ total|money }} {{ form.currency.value }}{% endif %}</td><td></td></tr></tfoot>
+      </table>
+    </div>
+    <template id="blank-incoming"><table><tbody>{% include "ui/_incoming_row.html" with row=lines.empty_form %}</tbody></table></template>
+    <div class="flex flex-wrap items-center gap-3">
+      <button class="btn-primary" name="action" value="post" data-confirm="Провести накладную? Товар и долг поставщику будут записаны.">Провести накладную</button>
+      <button class="btn-ghost" name="action" value="preview">Проверить сумму</button>
+      <a class="btn-ghost" href="{% if previous %}{% url 'receipt_detail' previous.pk %}{% else %}{% url 'receipt_list' %}{% endif %}">Отмена</a>
+    </div>
+  </form>
+  {{ products_info|json_script:"incoming-products" }}
+  <script>
+    (function () {
+      const form = document.getElementById("incoming");
+      const body = document.getElementById("incoming-rows");
+      const stores = form.elements.warehouse;
+      const products = JSON.parse(document.getElementById("incoming-products").textContent);
+      const fmt = new Intl.NumberFormat("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+      const get = (row, name) => row.querySelector('[name$="-' + name + '"]');
+      function scaled(value, places) {
+        const parts = value.replace(/\s/g, "").replace(",", ".").split(".");
+        if (parts.length > 2 || !/^\d+$/.test(parts[0]) || !/^\d*$/.test(parts[1] || "") || (parts[1] || "").length > places) return null;
+        return BigInt(parts[0] + (parts[1] || "").padEnd(places, "0"));
+      }
+      function refresh() {
+        let allowed = null, total = 0n;
+        body.querySelectorAll("tr").forEach(row => {
+          row.hidden = get(row, "DELETE").checked;
+          if (row.hidden) return;
+          const p = products[get(row, "product").value];
+          row.querySelector("[data-unit]").textContent = p ? p.unit : "—";
+          if (p) allowed = allowed === null ? p.stores : allowed.filter(id => p.stores.includes(id));
+          const qty = scaled(get(row, "quantity").value, 3), price = scaled(get(row, "price").value, 4);
+          let amount = "—";
+          if (p && qty && price) {
+            const cents = (qty * price + 50000n) / 100000n;
+            total += cents;
+            amount = fmt.format(Number(cents) / 100);
+          }
+          row.querySelector("[data-amount]").textContent = amount;
+        });
+        document.getElementById("invoice-total").textContent = fmt.format(Number(total) / 100) + " " + form.elements.currency.value;
+        for (const o of stores.options) o.disabled = !!(o.value && allowed && !allowed.includes(Number(o.value)));
+        if (allowed && !allowed.includes(Number(stores.value))) stores.value = allowed.length === 1 ? allowed[0] : "";
+        const hint = document.getElementById("store-hint");
+        hint.textContent = !allowed ? "Один склад на все строки." : !allowed.length ? "Нет общего склада для этих товаров." :
+          allowed.length === 1 ? "Склад подобран по товарам." : "Выберите склад для всех строк.";
+      }
+      document.getElementById("add-line").addEventListener("click", function () {
+        const count = form.elements["lines-TOTAL_FORMS"];
+        const row = document.getElementById("blank-incoming").content.querySelector("tr").cloneNode(true);
+        row.innerHTML = row.innerHTML.replaceAll("__prefix__", count.value);
+        count.value = Number(count.value) + 1;
+        body.appendChild(row);
+        get(row, "product").focus();
+        refresh();
+      });
+      body.addEventListener("click", function (e) {
+        const button = e.target.closest("[data-remove]");
+        if (!button) return;
+        const row = button.closest("tr");
+        get(row, "DELETE").checked = true;
+        form.dataset.dirty = "1";
+        refresh();
+        if (!body.querySelector("tr:not([hidden])")) document.getElementById("add-line").click();
+      });
+      form.addEventListener("input", refresh);
+      form.addEventListener("change", refresh);
+      refresh();
+    })();
+  </script>
+{% endblock %}

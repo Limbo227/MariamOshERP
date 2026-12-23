@@ -40,7 +40,7 @@ class ProductForm(StyledModelForm):
 
     class Meta:
         model = Product
-        fields = ["category", "name", "sku", "unit", "unit_weight_kg", "active"]
+        fields = ["category", "name", "sku", "unit", "unit_weight_kg", "receipt_warehouse", "for_resale", "active"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -70,6 +70,11 @@ class ProductForm(StyledModelForm):
         self.fields["unit_weight_kg"].required = False
         self.fields["unit_weight_kg"].help_text = "Только для товара в мешках. Например 50."
         self.fields["unit_weight_kg"].widget.attrs["placeholder"] = "50"
+        store = self.fields["receipt_warehouse"]
+        store.queryset = Warehouse.objects.filter(Q(active=True) | Q(pk=self.instance.receipt_warehouse_id))
+        store.empty_label = "Автоматически по типу и назначению"
+        store.help_text = "Для новых поступлений. Например, покупное масло можно направить на склад готовой продукции."
+        self.fields["for_resale"].help_text = "Добавляет товар в кассу. Готовая продукция доступна для продажи всегда."
         locked = self.instance.pk and self.instance.stock_moves.exists()
         if locked:
             for name in ("category", "unit", "unit_weight_kg"):
@@ -85,6 +90,11 @@ class ProductForm(StyledModelForm):
             if unit not in allowed:
                 names = ", ".join(UNIT_NAMES[code] for code in allowed)
                 self.add_error("unit", f"Тип «{product_type.name}» считается так: {names}.")
+        store = cleaned.get("receipt_warehouse")
+        if store and not store.active and store.pk != self.instance.receipt_warehouse_id:
+            self.add_error("receipt_warehouse", "Этот склад отключён.")
+        if store and product_type and store.category_id not in (None, product_type.pk):
+            self.add_error("receipt_warehouse", "Этот склад не принимает выбранный тип товара.")
         if unit == Product.Unit.BAG:
             if not cleaned.get("unit_weight_kg"):
                 self.add_error("unit_weight_kg", "Укажите, сколько килограммов в одном мешке.")

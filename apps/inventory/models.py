@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
-from apps.core.models import FrozenLine, LedgerRow
+from apps.core.models import Currency, FrozenLine, LedgerRow
 
 DEFAULT_LOCATION_NAME = "Основное"
 
@@ -113,6 +113,11 @@ class Product(models.Model):
         "Масса одной единицы, кг", max_digits=12, decimal_places=3, null=True, blank=True
     )
     package_kg = models.DecimalField("Масса мешка, кг", max_digits=10, decimal_places=3, null=True, blank=True)
+    receipt_warehouse = models.ForeignKey(
+        "Warehouse", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="default_receipt_products", verbose_name="Склад приёмки по умолчанию",
+    )
+    for_resale = models.BooleanField("Разрешить продажу покупного товара", default=False)
     sack = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.PROTECT, related_name="packed_products", verbose_name="Пустой мешок"
     )
@@ -154,6 +159,8 @@ class Product(models.Model):
         self.kind = self.category.kind
         if not UnitOfMeasure.objects.filter(code=self.unit, active=True).exists():
             raise ValidationError("Неизвестная единица измерения.")
+        if self.receipt_warehouse_id and self.receipt_warehouse.category_id not in (None, self.category_id):
+            raise ValidationError("Склад приёмки не принимает этот тип товара.")
         if self.sack_id and self.pk and self.sack_id == self.pk:
             raise ValidationError("Товар не может быть собственной упаковкой.")
         if self.unit == self.Unit.KG and self.unit_weight_kg != Decimal("1"):
@@ -275,6 +282,8 @@ class GoodsReceipt(models.Model):
     document = models.OneToOneField("core.Document", on_delete=models.PROTECT, related_name="receipt")
     supplier = models.ForeignKey("core.Party", on_delete=models.PROTECT, related_name="receipts")
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="receipts")
+    invoice_number = models.CharField("Номер накладной поставщика", max_length=64, blank=True)
+    invoice_currency = models.CharField("Валюта накладной", max_length=3, choices=Currency.choices, blank=True)
 
     class Meta:
         db_table = "goods_receipt"
@@ -307,6 +316,8 @@ class ReceiptLine(FrozenLine):
     quantity = models.DecimalField("Количество", max_digits=18, decimal_places=3)
     bags = models.PositiveIntegerField("Мешки", null=True, blank=True)
 
+    invoice_price = models.DecimalField("Цена в накладной", max_digits=18, decimal_places=4, null=True, blank=True)
+
     class Meta:
         db_table = "receipt_line"
         constraints = [models.CheckConstraint(condition=Q(quantity__gt=0), name="receipt_qty")]
@@ -323,6 +334,11 @@ class ReceiptLine(FrozenLine):
         ensure_location(self.product, self.location)
         if self.location_id and self.receipt_id and self.location.warehouse_id != self.receipt.warehouse_id:
             raise ValidationError("Место хранения не относится к складу приёмки.")
+        if self.receipt_id and self.receipt.invoice_currency:
+            if self.purchase_line_id or self.invoice_price is None or self.invoice_price <= 0:
+                raise ValidationError("Укажите цену накладной без привязки к заказу.")
+        elif self.invoice_price is not None:
+            raise ValidationError("Приёмка по заказу использует цену заказа.")
         if self.purchase_line_id:
             if self.product_id != self.purchase_line.product_id:
                 raise ValidationError("В приёмке и в закупке должен быть один товар.")
