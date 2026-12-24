@@ -5,6 +5,7 @@
 {% block heading %}{{ product.name }}{% endblock %}
 {% block content %}
   <div class="mb-4 flex flex-wrap gap-2">
+    {% if product.active and product.kind == 'FINISHED' and can.recipe_detail %}<a href="{% url 'recipe_detail' product.pk %}" class="btn-ghost">Рецепт</a>{% endif %}
     {% url 'product_edit' product.pk as edit_url %}{% url 'product_delete' product.pk as delete_url %}{% include "ui/_actions.html" with big=1 edit=edit_url delete=delete_url confirm="Удалить товар? Если он уже в документах, удалить не получится." %}
     <form method="post" action="{% url 'product_toggle' product.pk %}">
       {% csrf_token %}

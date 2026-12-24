@@ -158,7 +158,10 @@ SECTIONS = {
         "report_debtor",
         "report_stock",
     },
-    "production": {"production_list", "production_create", "production_detail", "production_delete"},
+    "production": {
+        "production_list", "production_create", "production_detail", "production_delete",
+        "recipe_list", "recipe_detail", "recipe_edit", "recipe_disable",
+    },
     "lab": {"lab_wagons", "lab_wagon", "lab_passport", "lab_flour"},
     "sales": {"sale_list", "sale_create", "sale_detail", "sale_print", "sale_delete", "sale_customer", "customer_debts"},
 }

@@ -60,7 +60,7 @@ BLOCKS = [
         "groups": [
             {
                 "label": "Выпуск",
-                "items": [("production_list", "Выпуск продукции")],
+                "items": [("production_list", "Выпуск продукции"), ("recipe_list", "Рецепты")],
                 "create": [("production_create", "Выпуск за день")],
             },
         ],

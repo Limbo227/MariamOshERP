@@ -1,0 +1,63 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Рецепты{% endblock %}
+{% block breadcrumb %}Производство / Готовая продукция{% endblock %}
+{% block heading %}Рецепты{% endblock %}
+{% block content %}
+  <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <p class="max-w-3xl text-sm text-slate-600">{% if can.recipe_edit %}Выберите готовый товар и укажите расход на один мешок или килограмм. При выпуске склад спишет материалы автоматически.{% else %}Здесь указан расход на один мешок или килограмм готовой продукции. Рецепты меняет кассир или руководитель.{% endif %}</p>
+    {% if can.production_create %}<a class="btn-primary" href="{% url 'production_create' %}">Выпуск за день</a>{% endif %}
+  </div>
+  <div class="card overflow-hidden">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
+      <input type="search" id="find-product" class="field-input max-w-sm" placeholder="Название, код или материал" aria-label="Поиск рецепта">
+      <select id="filter-recipe" class="field-input max-w-xs" aria-label="Состояние рецепта">
+        <option value="">Все товары ({{ rows|length }})</option>
+        <option value="missing">Без рецепта ({{ counts.missing }})</option>
+        <option value="active">Со списанием ({{ counts.active }})</option>
+        <option value="disabled">Отключены ({{ counts.disabled }})</option>
+      </select>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="data-table">
+        <thead><tr><th>Готовая продукция</th><th>Материалы на единицу</th><th>Состояние</th><th><span class="sr-only">Действие</span></th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+          <tr data-status="{{ row.status }}">
+            <td><a class="font-semibold text-accent-ink underline" href="{% url 'recipe_detail' row.product.pk %}">{{ row.product.name }}</a>
+              <span class="block text-xs text-slate-500">{{ row.product.sku }} · 1 {{ row.unit }}</span></td>
+            <td>{% if row.version %}{% for line in row.version.materials.all %}<div{% if not row.version.enabled %} class="text-slate-400"{% endif %}>{{ line.product.name }} · {{ line.quantity|qty }} {{ line.product.unit|unit }}</div>{% endfor %}
+                {% elif row.legacy %}{{ row.legacy.name }} · 1 шт
+                {% else %}<span class="text-slate-400">—</span>{% endif %}</td>
+            <td>{% if row.legacy %}<span class="badge">Привязан мешок</span>
+              {% elif row.version.enabled %}<span class="badge badge-ok">Действует</span>
+              {% elif row.version %}<span class="badge">Отключён</span>
+              {% else %}<span class="text-sm text-slate-500">Без рецепта</span>{% endif %}</td>
+            <td class="text-right">{% if can.recipe_edit %}<a class="btn-ghost whitespace-nowrap" href="{% url 'recipe_edit' row.product.pk %}">{% if row.version.enabled %}Изменить{% elif row.version %}Включить{% else %}{% icon "plus" "h-4 w-4" %} Создать рецепт{% endif %}</a>
+              {% else %}<a class="btn-ghost" href="{% url 'recipe_detail' row.product.pk %}">Открыть</a>{% endif %}</td>
+          </tr>
+          {% empty %}<tr><td colspan="4" class="py-8 text-center">Нет активной готовой продукции. {% if can.product_create %}<a class="underline" href="{% url 'product_create' %}?kind=FINISHED">Добавить товар</a>{% endif %}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="p-5 text-sm text-slate-500" id="empty-recipe" hidden>По этим условиям ничего не найдено.</p>
+  </div>
+  <script>
+    (() => {
+      const search = document.getElementById('find-product'), filter = document.getElementById('filter-recipe');
+      const rows = document.querySelectorAll('tr[data-status]');
+      function refresh() {
+        const query = search.value.trim().toLowerCase();
+        let matched = 0;
+        rows.forEach(row => {
+          row.hidden = Boolean((filter.value && filter.value !== row.dataset.status) || !row.textContent.toLowerCase().includes(query));
+          if (!row.hidden) matched++;
+        });
+        document.getElementById('empty-recipe').hidden = !rows.length || matched > 0;
+      }
+      filter.addEventListener('change', refresh);
+      search.addEventListener('input', refresh);
+      refresh();
+    })();
+  </script>
+{% endblock %}

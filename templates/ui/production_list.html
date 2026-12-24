@@ -6,6 +6,7 @@
 {% block content %}
   <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
     <p class="max-w-3xl text-sm text-slate-600">Каждая строка — выпуск за день: сколько мешков расфасовано. Мука считается по мешкам. Расход пшеницы вносится отдельно в конце месяца.</p>
+    {% if can.recipe_list %}<a class="btn-ghost" href="{% url 'recipe_list' %}">Рецепты</a>{% endif %}
     <a href="{% url 'production_create' %}" class="btn-primary">{% icon "plus" "h-4 w-4" %}Выпуск за день</a>
   </div>
   <div class="card overflow-x-auto">
@@ -21,7 +22,7 @@
             <td class="text-right tabular-nums">{{ row.sacks }}</td>
             <td class="text-right font-semibold tabular-nums">{{ row.kg|qty }}</td>
             <td>{% if row.cancelled %}<span class="badge badge-bad">Отменён</span>{% else %}<span class="badge badge-ok">Проведён</span>{% endif %}</td>
-            <td class="text-right">{% if row.cancelled %}{% include "ui/_row_menu.html" with open=open_url %}{% else %}{% url 'production_delete' row.report.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить выпуск? Продукция уйдёт со склада, пустые мешки вернутся." %}{% endif %}</td>
+            <td class="text-right">{% if row.cancelled %}{% include "ui/_row_menu.html" with open=open_url %}{% else %}{% url 'production_delete' row.report.pk as delete_url %}{% include "ui/_row_menu.html" with open=open_url delete=delete_url confirm="Удалить выпуск? Продукция уйдёт со склада, материалы вернутся." %}{% endif %}</td>
           </tr>
         {% empty %}
           <tr><td colspan="7" class="px-3 py-10 text-center text-slate-500">Выпусков пока нет. <a class="underline" href="{% url 'production_create' %}">Внести выпуск за сегодня</a></td></tr>

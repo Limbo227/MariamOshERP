@@ -31,7 +31,7 @@ def test_the_list_holds_the_four_companies():
     assert companies["mo"].prefix == "МО" and companies["mo"].station == "Ош"
     assert companies["dy"].station == companies["feed"].station == "Манас"
     assert companies["oil"].station == ""
-    assert companies["mo"].sections == companies["dy"].sections == {"raw", "flour"}
+    assert companies["mo"].sections == companies["dy"].sections == {"raw", "flour", "recipes"}
     assert companies["oil"].sections == companies["feed"].sections == {"raw"}
     assert companies["mo"].service == "MariamERP" and companies["oil"].service == "MariamERP-oil"
     assert len({company.color for company in companies.values()}) == 4
@@ -184,7 +184,7 @@ def test_the_section_pages_are_marked_as_agreed():
 @pytest.mark.django_db
 def test_a_section_that_is_off_is_not_in_the_menu_and_answers_404(boss, settings):
     use_company(settings, "oil", boss)
-    for name in ("production_list", "production_create", "lab_flour"):
+    for name in ("production_list", "production_create", "lab_flour", "recipe_list"):
         assert boss.get(reverse(name)).status_code == 404, name
     menu = boss.get("/").content.decode()  # the workplace draws every section's lists and «Создать»
     assert "Производство" not in menu and "Выпуск продукции" not in menu and "Выпуск за день" not in menu
@@ -202,6 +202,7 @@ def test_a_section_that_is_off_is_not_in_the_menu_and_answers_404(boss, settings
 def test_a_company_with_flour_has_its_pages(boss, settings):
     use_company(settings, "dy", boss)
     assert boss.get(reverse("production_list")).status_code == 200
+    assert boss.get(reverse("recipe_list")).status_code == 200
     assert "Выпуск продукции" in boss.get("/").content.decode()
     assert "Выпуск муки сегодня" in boss.get(reverse("dashboard")).content.decode()
 

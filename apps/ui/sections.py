@@ -23,9 +23,12 @@ from config.companies import SECTIONS
 CORE = "core"
 RAW = "raw"  # «Сырьё и вагоны»: договоры, спецификации, поставки и вагоны, анализы вагонов
 FLOUR = "flour"  # «Мука»: выпуск муки, контроль муки
+RECIPES = "recipes"
 
 
 def enabled(section):
+    if section == RECIPES:
+        return FLOUR in settings.ERP_SECTIONS and RECIPES in settings.ERP_SECTIONS
     return section == CORE or section in settings.ERP_SECTIONS
 
 
