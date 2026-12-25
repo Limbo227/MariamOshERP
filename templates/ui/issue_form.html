@@ -1,0 +1,50 @@
+{% extends "ui/shell.html" %}
+{% load static ui_format %}
+{% block title %}Расходная накладная{% endblock %}
+{% block breadcrumb %}Склад / Расходные накладные{% endblock %}
+{% block heading %}Расходная накладная{% if previous %} · {{ previous.document.number }}{% endif %}{% endblock %}
+{% block content %}
+  {% include "ui/_stock_tabs.html" %}
+  <form id="issue" method="post" class="space-y-4" data-balances="{% url 'issue_balances' %}" data-previous="{{ previous.pk|default:'' }}" novalidate>
+    {% csrf_token %}
+    {% for field in form.hidden_fields %}{{ field }}{% if field.errors %}<div role="alert" class="text-red-700">Обновите форму накладной. {{ field.errors }}</div>{% endif %}{% endfor %}
+    {% if form.non_field_errors %}<div role="alert" class="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+      {% for field in form.visible_fields %}
+        <div class="text-sm" data-field="{{ field.name }}">
+          <label for="{{ field.id_for_label }}" class="font-medium">{{ field.label }}</label>
+          {{ field }}
+          {% if field.errors %}<div class="mt-1 text-red-700">{{ field.errors }}</div>{% endif %}
+          {% if field.name == 'article' and can.article_list %}<a href="{% url 'article_list' %}" class="mt-1 block text-xs underline">Справочник статей</a>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+    <p data-op="GROUP" class="text-sm text-slate-600">Склад уменьшится. У предприятия возникнет долг по ценам накладной без автоматического взаимозачёта. Это не продажа.</p>
+    {% if erp_sections.mill_feed %}<p data-op="MILL" class="text-sm text-slate-600">Укажите фактически поданное зерно в кг. Не вносите повторно расход, уже учтённый в выпуске или импорте из 1С.</p>{% endif %}
+    <p data-op="WRITE_OFF" class="text-sm text-slate-600">Товары будут списаны по выбранной статье. Оплата и долг не возникнут.</p>
+    {{ lines.management_form }}
+    {% if lines.non_form_errors %}<div class="text-sm text-red-700">{{ lines.non_form_errors }}</div>{% endif %}
+    <div class="card overflow-x-auto">
+      <div class="card-head"><h2 class="font-semibold">Товары</h2><button class="btn-ghost" id="add-row" type="button">+ Добавить строку</button></div>
+      <table class="data-table">
+        <thead><tr><th>Товар</th><th data-place>Место хранения</th><th class="text-right">Остаток</th><th>Количество</th><th>Ед.</th><th data-op="GROUP">Цена за ед.</th><th data-op="GROUP" class="text-right">Сумма</th><th></th></tr></thead>
+        <tbody id="issue-rows">
+          {% for row in lines %}{% include "ui/_issue_row.html" %}{% endfor %}
+        </tbody>
+      </table>
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line p-4 text-sm">
+        <span id="balance-note" class="text-slate-500" aria-live="polite">Выберите склад для проверки остатков на дату.</span>
+        <strong data-op="GROUP">Итого: <span id="issue-total" class="tabular-nums">{{ total|money }}</span></strong>
+      </div>
+    </div>
+    <template id="new-row"><table><tbody>{% include "ui/_issue_row.html" with row=lines.empty_form %}</tbody></table></template>
+    <div class="flex flex-wrap items-center gap-3">
+      <button class="btn-primary" name="action" value="post" data-confirm="Провести расходную накладную? Склад будет пересчитан.">Провести и закрыть</button>
+      {% if not previous or previous.document.state == 'DRAFT' %}<button class="btn-ghost" name="action" value="draft">Записать черновик</button>{% endif %}
+      <a class="btn-ghost" href="{% if previous %}{% url 'issue_detail' previous.pk %}{% else %}{% url 'issue_list' %}{% endif %}">Отмена</a>
+    </div>
+  </form>
+  {{ catalog|json_script:"issue-products" }}
+  {{ places|json_script:"issue-places" }}
+  <script src="{% static 'js/issues.js' %}" defer></script>
+{% endblock %}

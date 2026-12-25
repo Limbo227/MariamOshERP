@@ -374,6 +374,11 @@ def repost_receipt(receipt, *, actor=None, take_advances=False):
 def repost_issue(issue, *, actor=None):
     from apps.sales.models import SaleLine
 
+    if issue.operation:
+        from apps.inventory.issues import issue_action
+
+        return issue_action(issue, "post", actor=actor, revision=issue.revision)
+
     document = Document.objects.select_for_update().get(pk=issue.document_id)
     if document.state != Document.State.DRAFT:
         raise ValidationError("Повторно провести можно только черновик выдачи.")

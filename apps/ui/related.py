@@ -16,11 +16,13 @@ from django.urls import reverse
 from apps.core.models import Document
 from apps.finance.models import Allocation, MoneyAccount, MoneyDocument, OpenItem
 from apps.finance.queries import item_remaining
-from apps.inventory.models import GoodsIssue
+from apps.inventory.issues import standalone
+from apps.inventory.models import GoodsIssue, GoodsReceipt
 from apps.sales.models import Sale
 from apps.ui.access import allows, may_handle_money
 from apps.ui.formatting import format_money, format_qty, unit_label
 from apps.ui.roles import MONEY, SALES
+from apps.ui.sections import page_allowed
 
 
 @dataclass
@@ -55,6 +57,12 @@ class Settlement:
 def document_links(user, document_ids):
     """Where each document opens, for a person who may open it: a sale, a money document."""
     links = {}
+    if page_allowed("issue_detail", user):
+        issues = standalone().filter(document_id__in=document_ids).values_list("document_id", "pk")
+        links.update({doc: reverse("issue_detail", args=[pk]) for doc, pk in issues})
+    if page_allowed("receipt_detail", user):
+        receipts = GoodsReceipt.objects.filter(document_id__in=document_ids).values_list("document_id", "pk")
+        links.update({doc: reverse("receipt_detail", args=[pk]) for doc, pk in receipts})
     if allows(user, SALES):
         sales = Sale.objects.filter(document_id__in=document_ids).values_list("document_id", "pk")
         links.update({document_id: reverse("sale_detail", args=[pk]) for document_id, pk in sales})

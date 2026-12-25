@@ -1,0 +1,52 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Расходные накладные{% endblock %}
+{% block heading %}Расходные накладные{% endblock %}
+{% block breadcrumb %}Склад{% endblock %}
+{% block content %}
+  {% include "ui/_stock_tabs.html" %}
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <p class="text-sm text-slate-600">Самостоятельные расходы. Отгрузки по продажам в этот журнал не входят.</p>
+    <a href="{% url 'issue_create' %}" class="btn-primary">{% icon "plus" "h-4 w-4" %}Расходная накладная</a>
+  </div>
+  <form method="get" class="mb-4 flex flex-wrap items-end gap-2">
+    <label class="text-sm">Поиск<input class="field-input" name="q" placeholder="Номер, товар, получатель" value="{{ filters.q }}"></label>
+    <label class="text-sm">С<input class="field-input w-36" name="date_from" value="{{ filters.date_from }}" data-date="1" placeholder="ДД/ММ/ГГГГ"></label>
+    <label class="text-sm">По<input class="field-input w-36" name="date_to" value="{{ filters.date_to }}" data-date="1" placeholder="ДД/ММ/ГГГГ"></label>
+    <label class="text-sm">Операция<select name="operation" class="field-input"><option value="">Все операции</option>
+      {% for code,label in operations %}<option value="{{ code }}" {% if filters.operation == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label class="text-sm">Склад<select name="warehouse" class="field-input"><option value="">Все</option>
+      {% for item in warehouses %}<option value="{{ item.pk }}" {% if filters.warehouse == item.pk|stringformat:"s" %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+    </select></label>
+    <label class="text-sm">Предприятие<select name="customer" class="field-input"><option value="">Все</option>
+      {% for item in customers %}<option value="{{ item.pk }}" {% if filters.customer == item.pk|stringformat:"s" %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+    </select></label>
+    <label class="text-sm">Статья<select name="article" class="field-input"><option value="">Все</option>
+      {% for item in articles %}<option value="{{ item.pk }}" {% if filters.article == item.pk|stringformat:"s" %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+    </select></label>
+    <label class="text-sm"><input type="checkbox" name="cancelled" value="1" {% if filters.cancelled == "1" %}checked{% endif %}> Показать отменённые</label>
+    <button class="btn-ghost">Показать</button><a class="btn-ghost" href="{% url 'issue_list' %}">Сбросить</a>
+  </form>
+  <div class="card overflow-x-auto">
+    <table class="data-table">
+      <thead><tr><th>Дата и номер</th><th>Операция</th><th>Склад</th><th>Товары</th><th class="text-right">Сумма</th><th>Автор</th><th>Состояние</th><th></th></tr></thead>
+      <tbody>
+      {% for issue in rows %}
+        {% url 'issue_detail' issue.pk as open_url %}
+        <tr data-href="{{ open_url }}" {% if issue.cancelled %}class="text-slate-400 line-through"{% endif %}>
+          <td class="whitespace-nowrap">{{ issue.document.effective_date|dmy }}<br><a href="{{ open_url }}" class="font-medium text-accent-ink underline">{{ issue.document.number }}</a></td>
+          <td>{{ issue.get_operation_display }}<div class="text-xs text-slate-500">{{ issue.article_name }} {{ issue.recipient }}{% if issue.source_number %}Элеватор № {{ issue.source_number }}{% endif %}</div></td>
+          <td>{{ issue.warehouse.name }}</td>
+          <td class="max-w-md">{% for line in issue.lines.all %}{{ line.product_name }} · {{ line.quantity|qty }} {{ line.unit_code|unit }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+          <td class="text-right whitespace-nowrap tabular-nums">{{ issue.total|money }} {{ issue.currency }}</td>
+          <td>{{ issue.document.actor|default:"—" }}</td>
+          <td>{% include "ui/_issue_status.html" %}</td>
+          <td>{% include "ui/_row_menu.html" with open=open_url %}</td>
+        </tr>
+      {% empty %}<tr><td colspan="8" class="py-10 text-center text-slate-500">Нет расходных накладных по выбранным условиям.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "ui/_pagination.html" %}
+{% endblock %}

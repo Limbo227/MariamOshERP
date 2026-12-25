@@ -62,7 +62,7 @@ def draft_document(kind, effective_date, note="", actor=None, reverses=None):
     return document
 
 
-def post_document(document, *, snapshot=None):
+def post_document(document, *, snapshot=None, actor=None):
     from apps.core.audit import write_audit
     from apps.core.models import AuditEntry
 
@@ -74,7 +74,7 @@ def post_document(document, *, snapshot=None):
     stored.save(update_fields=["state", "posted_at"])
     document.state = stored.state
     document.posted_at = stored.posted_at
-    write_audit(action=AuditEntry.Action.POSTED, document=stored, actor=stored.actor, snapshot=snapshot)
+    write_audit(action=AuditEntry.Action.POSTED, document=stored, actor=actor or stored.actor, snapshot=snapshot)
     return stored
 
 

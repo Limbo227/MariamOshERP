@@ -8,7 +8,7 @@
       "color": "#0e7a72",
       "port": 8000,
       "station": "Ош",
-      "sections": ["raw", "flour", "recipes"],
+      "sections": ["raw", "flour", "recipes", "warehouse_issues", "mill_feed"],
       "service": "MariamERP"
     },
     {
@@ -19,7 +19,7 @@
       "color": "#1d4ed8",
       "port": 8001,
       "station": "Манас",
-      "sections": ["raw", "flour", "recipes"]
+      "sections": ["raw", "flour", "recipes", "warehouse_issues", "mill_feed"]
     },
     {
       "code": "oil",
@@ -29,7 +29,7 @@
       "color": "#c2410c",
       "port": 8002,
       "station": "",
-      "sections": ["raw"]
+      "sections": ["raw", "warehouse_issues"]
     },
     {
       "code": "feed",
@@ -39,7 +39,7 @@
       "color": "#7e22ce",
       "port": 8003,
       "station": "Манас",
-      "sections": ["raw"]
+      "sections": ["raw", "warehouse_issues"]
     }
   ]
 }

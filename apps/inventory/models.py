@@ -346,10 +346,39 @@ class ReceiptLine(FrozenLine):
                 raise ValidationError("Поставщик приёмки и закупки должен совпадать.")
 
 
+class WriteOffArticle(models.Model):
+    name = models.CharField("Статья списания", max_length=120, unique=True)
+    description = models.CharField("Описание", max_length=500, blank=True)
+    active = models.BooleanField("Активна", default=True)
+
+    class Meta:
+        db_table = "write_off_article"
+        ordering = ["name"]
+        verbose_name = "Статья списания"
+        verbose_name_plural = "Статьи списания"
+
+    def __str__(self):
+        return self.name
+
+
 class GoodsIssue(models.Model):
+    class Operation(models.TextChoices):
+        GROUP = "GROUP", "Передача предприятию группы"
+        MILL = "MILL", "Подача зерна на мельницу"
+        WRITE_OFF = "WRITE_OFF", "Списание товаров"
+
     document = models.OneToOneField("core.Document", on_delete=models.PROTECT, related_name="issue")
-    customer = models.ForeignKey("core.Party", on_delete=models.PROTECT, related_name="issues")
+    customer = models.ForeignKey("core.Party", null=True, blank=True, on_delete=models.PROTECT, related_name="issues")
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="issues")
+    # Blank is reserved for pre-existing issues, sales and 1C. Never infer this from sale_line.
+    operation = models.CharField("Вид операции", max_length=12, choices=Operation.choices, blank=True)
+    currency = models.CharField("Валюта", max_length=3, choices=Currency.choices, blank=True)
+    article = models.ForeignKey(WriteOffArticle, null=True, blank=True, on_delete=models.PROTECT)
+    article_name = models.CharField(max_length=120, blank=True)
+    recipient = models.CharField("Получатель", max_length=160, blank=True)
+    source_number = models.CharField("Номер документа элеватора", max_length=64, blank=True)
+    submission = models.UUIDField(null=True, blank=True, unique=True)
+    revision = models.PositiveIntegerField(default=1)
 
     class Meta:
         db_table = "goods_issue"
@@ -357,8 +386,17 @@ class GoodsIssue(models.Model):
         verbose_name_plural = "Выдачи"
 
     def clean(self):
-        if self.customer_id and not self.customer.is_customer:
+        if not self.operation and (not self.customer_id or not self.customer.is_customer):
             raise ValidationError("Выдача оформляется на покупателя.")
+        if self.operation == self.Operation.GROUP:
+            if not self.customer_id or not self.customer.is_group or not self.currency:
+                raise ValidationError("Выберите предприятие группы и валюту.")
+        elif self.operation and (self.customer_id or self.currency):
+            raise ValidationError("Контрагент и валюта нужны только для передачи предприятию.")
+        if bool(self.article_id) != (self.operation == self.Operation.WRITE_OFF):
+            raise ValidationError("Статья обязательна только для списания.")
+        if bool(self.source_number.strip()) != (self.operation == self.Operation.MILL):
+            raise ValidationError("Номер документа элеватора нужен только для подачи зерна.")
 
     def save(self, *args, **kwargs):
         if self.pk:
@@ -381,6 +419,15 @@ class IssueLine(FrozenLine):
     )
     quantity = models.DecimalField("Количество", max_digits=18, decimal_places=3)
     bags = models.PositiveIntegerField("Мешки", null=True, blank=True)
+    invoice_price = models.DecimalField("Цена за единицу", max_digits=18, decimal_places=4, null=True, blank=True)
+    unit_code = models.CharField(max_length=8, blank=True)
+    product_name = models.CharField(max_length=255, blank=True)
+
+    @property
+    def amount(self):
+        from apps.core.quantities import line_amount
+
+        return line_amount(self.quantity, self.invoice_price) if self.invoice_price is not None else None
 
     class Meta:
         db_table = "issue_line"
@@ -398,6 +445,19 @@ class IssueLine(FrozenLine):
         ensure_location(self.product, self.location)
         if self.location_id and self.issue_id and self.location.warehouse_id != self.issue.warehouse_id:
             raise ValidationError("Место хранения не относится к складу выдачи.")
+        if self.issue_id:
+            op = self.issue.operation
+            if op and self.sale_line_id:
+                raise ValidationError("Самостоятельная накладная не является отгрузкой по продаже.")
+            if op == GoodsIssue.Operation.GROUP:
+                if not self.invoice_price or self.invoice_price <= 0 or self.amount <= 0:
+                    raise ValidationError("Укажите цену. Сумма строки должна быть не меньше 0,01.")
+            elif self.invoice_price is not None:
+                raise ValidationError("Цена нужна только для передачи предприятию.")
+            if op == GoodsIssue.Operation.MILL and self.product.kind != Product.Kind.GRAIN:
+                raise ValidationError("Для подачи на мельницу выберите зерно.")
+            if op and self.unit_code != self.product.unit:
+                raise ValidationError("Единица товара изменилась. Проверьте накладную.")
         if self.sale_line_id:
             if self.product_id != self.sale_line.product_id:
                 raise ValidationError("В выдаче и в продаже должен быть один товар.")

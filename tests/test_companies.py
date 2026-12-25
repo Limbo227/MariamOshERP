@@ -31,8 +31,10 @@ def test_the_list_holds_the_four_companies():
     assert companies["mo"].prefix == "МО" and companies["mo"].station == "Ош"
     assert companies["dy"].station == companies["feed"].station == "Манас"
     assert companies["oil"].station == ""
-    assert companies["mo"].sections == companies["dy"].sections == {"raw", "flour", "recipes"}
-    assert companies["oil"].sections == companies["feed"].sections == {"raw"}
+    assert companies["mo"].sections == companies["dy"].sections == {
+        "raw", "flour", "recipes", "warehouse_issues", "mill_feed"
+    }
+    assert companies["oil"].sections == companies["feed"].sections == {"raw", "warehouse_issues"}
     assert companies["mo"].service == "MariamERP" and companies["oil"].service == "MariamERP-oil"
     assert len({company.color for company in companies.values()}) == 4
 
@@ -95,7 +97,7 @@ def test_erp_company_reads_only_its_own_secrets_file(monkeypatch, tmp_path):
     assert values["DATABASES"]["default"]["NAME"] == "erp_oil"
     assert values["DATABASES"]["default"]["TEST"]["NAME"] == "test_erp_oil"
     assert values["ERP_COMPANY"].code == "oil"
-    assert values["ERP_SECTIONS"] == {"raw"}
+    assert values["ERP_SECTIONS"] == {"raw", "warehouse_issues"}
     assert values["ERP_NUMBER_PREFIX"] == "МПЗ"
 
 

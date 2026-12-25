@@ -1,0 +1,53 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Сверка предприятий{% endblock %}
+{% block heading %}Сверка предприятий{% endblock %}
+{% block breadcrumb %}Отчёты / Расчёты{% endblock %}
+{% block content %}
+  {% include "ui/_report_tabs.html" %}
+  <form method="get" class="mb-4 flex flex-wrap items-end gap-2 print:hidden">
+    <label class="text-sm">Предприятие группы<select name="party" class="field-input" required><option value="">Выберите предприятие</option>
+      {% for item in parties %}<option value="{{ item.pk }}" {% if item == party %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+    </select></label>
+    <label class="text-sm">С<input class="field-input w-36" name="date_from" value="{{ date_from|dmy }}" data-date="1" placeholder="ДД/ММ/ГГГГ"></label>
+    <label class="text-sm">По<input class="field-input w-36" name="date_to" value="{{ date_to|dmy }}" data-date="1" placeholder="ДД/ММ/ГГГГ"></label>
+    <label class="text-sm">Валюта<select name="currency" class="field-input">{% for c in currencies %}<option {% if currency == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+    <label class="text-sm">Детализация<select class="field-input" name="mode"><option value="all">Все операции</option><option value="goods" {% if mode == 'goods' %}selected{% endif %}>Только товары</option><option value="money" {% if mode == 'money' %}selected{% endif %}>Только деньги</option></select></label>
+    <button class="btn-primary">Показать</button>
+    {% if party %}{% include "ui/_report_actions.html" %}{% endif %}
+  </form>
+  {% if party %}
+    <h2 class="mb-2 font-semibold">Акт сверки: {{ erp_company.name }} и {{ party.name }} · {{ date_from|dmy }} — {{ date_to|dmy }} · {{ currency }}</h2>
+    <p class="mb-4 text-sm text-slate-600">По данным {{ erp_company.name }}. Сверка не закрывает долги и не меняет документы. Займы не входят. Плюс — нам должны, минус — мы должны.</p>
+    <div class="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="card p-4"><p class="text-sm text-slate-600">Передали товаров</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.goods_out|money }}</p></div>
+      <div class="card p-4"><p class="text-sm text-slate-600">Получили товаров</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.goods_in|money }}</p></div>
+      <div class="card p-4"><p class="text-sm text-slate-600">Передали денег</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.money_out|money }}</p><p class="mt-1 text-xs text-slate-500">Касса {{ totals.cash_out|money }} · Банк {{ totals.bank_out|money }}</p></div>
+      <div class="card p-4"><p class="text-sm text-slate-600">Получили денег</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ totals.money_in|money }}</p><p class="mt-1 text-xs text-slate-500">Касса {{ totals.cash_in|money }} · Банк {{ totals.bank_in|money }}</p></div>
+    </div>
+    <div class="card mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
+      <p>На начало: {{ opening|money }} {{ currency }}</p>
+      <p class="text-lg font-semibold">{% if closing > 0 %}Нам должны{% elif closing < 0 %}Мы должны{% else %}Разница{% endif %}: {{ absolute|money }} {{ currency }}</p>
+    </div>
+    {% if mode != 'all' %}<p class="mb-3 text-sm text-slate-600">Показаны только {% if mode == 'money' %}денежные{% else %}товарные{% endif %} операции. Итоги и сальдо включают все операции.</p>{% endif %}
+    <div class="card overflow-x-auto">
+      <table class="data-table">
+        <thead><tr><th>Дата</th><th>Документ</th><th>Операция</th><th class="text-right">Передали</th><th class="text-right">Получили</th><th class="text-right">Общее сальдо</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td class="whitespace-nowrap">{{ row.effective_date|dmy }}</td>
+              <td>{% if row.url %}<a class="text-accent-ink underline" href="{{ row.url }}">{{ row.document__number }}</a>{% else %}{{ row.document__number }}{% endif %}</td>
+              <td>{{ row.label }}<div class="text-xs text-slate-500">{{ row.memo }}</div></td>
+              <td class="text-right tabular-nums">{{ row.out|money }}</td><td class="text-right tabular-nums">{{ row.in|money }}</td>
+              <td class="text-right tabular-nums">{{ row.balance|money }}</td>
+            </tr>
+          {% empty %}<tr><td colspan="6" class="py-6 text-center text-slate-500">За выбранный период операций нет.</td></tr>{% endfor %}
+        </tbody>
+        <tfoot><tr><td colspan="5">Общее сальдо на {{ date_to|dmy }}</td><td class="text-right font-semibold">{{ closing|money }}</td></tr></tfoot>
+      </table>
+    </div>
+  {% else %}
+    <p class="card p-5 text-sm text-slate-600">Выберите предприятие и период, чтобы сопоставить накладные и движение денег по кассе и банку. Доступны контрагенты с отметкой «Предприятие группы».</p>
+  {% endif %}
+{% endblock %}

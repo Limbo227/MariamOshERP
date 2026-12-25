@@ -9,6 +9,7 @@ from apps.ui import (
     favorites,
     flow,
     incoming,
+    issues,
     lab,
     money,
     monitor,
@@ -27,6 +28,8 @@ from apps.ui.roles import (
     DIRECTORIES,
     EDIT_RECIPES,
     EVERYONE,
+    GROUP_STATEMENT,
+    ISSUE,
     LAB,
     MONEY,
     OVERVIEW,
@@ -39,7 +42,7 @@ from apps.ui.roles import (
     STOCK,
     any_of,
 )
-from apps.ui.sections import CORE, FLOUR, RAW, RECIPES, page
+from apps.ui.sections import CORE, FLOUR, RAW, RECIPES, WAREHOUSE_ISSUES, page
 
 # Every page names its section and its right.
 # The section: CORE for every company, or a section that config/companies.json switches on
@@ -134,6 +137,17 @@ urlpatterns = [
     page(CORE, SALES, "sales/<int:pk>/delete/", selling.sale_delete, name="sale_delete"),
     page(CORE, STOCK, "stock/", stock.stock_list, name="stock_list"),
     page(CORE, STOCK, "stock/moves/", stock.move_list, name="move_list"),
+    page(WAREHOUSE_ISSUES, ISSUE, "stock/issues/", issues.issue_list, name="issue_list"),
+    page(WAREHOUSE_ISSUES, ISSUE, "stock/issues/new/", issues.issue_edit, name="issue_create"),
+    page(WAREHOUSE_ISSUES, ISSUE, "stock/issues/balances/", issues.balances, name="issue_balances"),
+    page(WAREHOUSE_ISSUES, ISSUE, "stock/issues/<int:pk>/", issues.issue_detail, name="issue_detail"),
+    page(WAREHOUSE_ISSUES, ISSUE, "stock/issues/<int:pk>/edit/", issues.issue_edit, name="issue_edit"),
+    page(WAREHOUSE_ISSUES, ISSUE, "stock/issues/<int:pk>/action/", issues.issue_action, name="issue_action"),
+    page(WAREHOUSE_ISSUES, DIRECTORIES, "directories/write-offs/", issues.article_list, name="article_list"),
+    page(WAREHOUSE_ISSUES, DIRECTORIES, "directories/write-offs/new/", issues.article_edit, name="article_create"),
+    page(WAREHOUSE_ISSUES, DIRECTORIES, "directories/write-offs/<int:pk>/", issues.article_edit, name="article_edit"),
+    page(WAREHOUSE_ISSUES, DIRECTORIES, "directories/write-offs/<int:pk>/delete/", issues.article_delete, name="article_delete"),
+    page(WAREHOUSE_ISSUES, GROUP_STATEMENT, "reports/group/", analysis.report_group, name="report_group"),
     page(RAW, LAB, "lab/", lab.lab_wagons, name="lab_wagons"),
     page(FLOUR, LAB, "lab/flour/", lab.lab_flour, name="lab_flour"),
     page(RAW, LAB, "lab/shipments/<int:shipment_pk>/passport/", lab.lab_passport, name="lab_passport"),

@@ -8,11 +8,13 @@ from decimal import Decimal
 from urllib.parse import urlencode
 
 from django.core.exceptions import PermissionDenied
+from django.http import Http404
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_GET
 
-from apps.core.models import Party
+from apps.core.models import Currency, Party
 from apps.finance import debtors as debts
 from apps.inventory.models import Product, ProductCategory, Warehouse
 from apps.inventory.reports import stock_movement
@@ -198,6 +200,44 @@ def _debtors_file(lines, totals, start, end, title):
     for total in totals:
         out.append(["Итого", total.currency, total.opening, total.goods, total.given, total.received, total.other, total.closing])
     return csv_response(f"debitory-{start:%Y%m%d}-{end:%Y%m%d}", out)
+
+
+@erp_page
+@require_GET
+def report_group(request):
+    start, end = report_period(request)
+    parties = Party.objects.filter(is_group=True).order_by("name")
+    party = _chosen(Party, request.GET.get("party"), is_group=True)
+    currency = request.GET.get("currency") or Currency.KGS
+    mode = request.GET.get("mode") or "all"
+    if currency not in Currency.values or mode not in ("all", "goods", "money"):
+        raise Http404
+    context = {"parties": parties, "party": party, "currency": currency, "currencies": Currency.values,
+               "date_from": start, "date_to": end, "mode": mode, "export_query": _query(request, export="csv")}
+    if party:
+        opening, rows, closing, totals = debts.group_statement(party, start, end, currency)
+        shown = [row for row in rows if mode == "all" or row["type"] == mode]
+        links = document_links(request.user, {row["source"] for row in shown})
+        for row in shown:
+            row["url"] = links.get(row["source"])
+        context.update(opening=opening, rows=shown, closing=closing, absolute=abs(closing), totals=totals)
+        if wants_file(request):
+            out = [
+                [f"Сверка с {party.name}, {start:%d.%m.%Y} — {end:%d.%m.%Y}, {currency}"],
+                ["Общее сальдо на начало", opening], ["Обороты", "Передали", "Получили"],
+                ["Товары", totals["goods_out"], totals["goods_in"]],
+                ["Деньги", totals["money_out"], totals["money_in"]],
+                ["Касса", totals["cash_out"], totals["cash_in"]],
+                ["Банк", totals["bank_out"], totals["bank_in"]],
+                ["Общее сальдо на конец (+ нам, − мы)", closing],
+                [{"all": "Все операции", "goods": "Только товары", "money": "Только деньги"}[mode]],
+                ["Дата", "Номер", "Операция", "Передали", "Получили", "Общее сальдо", "Основание"],
+            ]
+            for row in shown:
+                out.append([row["effective_date"], row["document__number"], row["label"], row.get("out"),
+                            row.get("in"), row["balance"], row["memo"]])
+            return csv_response(f"group-{party.pk}-{start:%Y%m%d}-{end:%Y%m%d}", out)
+    return render(request, "ui/report_group.html", context)
 
 
 def _link_documents(user, rows):

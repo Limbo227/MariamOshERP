@@ -9,4 +9,5 @@
   {% if can.report_procurement %}<a class="{% tab_class request 'report_procurement' %}" href="{% url 'report_procurement' %}">Закупки</a>{% endif %}
   {% if can.report_shipments %}<a class="{% tab_class request 'report_shipments' %}" href="{% url 'report_shipments' %}">Поставки</a>{% endif %}
   {% if can.report_suppliers %}<a class="{% tab_class request 'report_suppliers' %}" href="{% url 'report_suppliers' %}">Долги поставщикам</a>{% endif %}
+  {% if can.report_group %}<a class="{% tab_class request 'report_group' %}" href="{% url 'report_group' %}">Сверка предприятий</a>{% endif %}
 </nav>

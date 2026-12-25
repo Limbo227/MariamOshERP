@@ -1,0 +1,59 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Расходная накладная {{ doc.number }}{% endblock %}
+{% block heading %}Расходная накладная · {{ doc.number }}{% endblock %}
+{% block breadcrumb %}Склад / Расходные накладные{% endblock %}
+{% block content %}
+  <div class="mb-4 flex flex-wrap items-center gap-2 print:hidden">
+    <a class="btn-ghost" href="{% url 'issue_list' %}">← В журнал</a>
+    {% if not issue.cancelled %}<a class="btn-primary" href="{% url 'issue_edit' issue.pk %}">Изменить</a>{% endif %}
+    <button class="btn-ghost" onclick="window.print()">{% icon "print" "h-4 w-4" %}Печать</button>
+    {% if not issue.cancelled %}
+      <form method="post" action="{% url 'issue_action' issue.pk %}" class="ml-auto flex flex-wrap gap-2">
+        {% csrf_token %}<input type="hidden" name="revision" value="{{ issue.revision }}">
+        {% if issue.posted %}
+          <button name="action" value="unpost" class="btn-ghost" data-confirm="Вернуть товар на склад и накладную в черновики?">Отменить проведение</button>
+        {% else %}
+          <button name="action" value="post" class="btn-primary" data-confirm="Провести накладную и списать товар?">Провести</button>
+        {% endif %}
+        <button name="action" value="delete" class="btn-ghost text-red-700" data-confirm="Удалить накладную и снять её движения?">Удалить</button>
+      </form>
+    {% endif %}
+  </div>
+  <div class="card overflow-x-auto">
+    <div class="card-head"><h2 class="font-semibold">Расходная накладная № {{ doc.number }} от {{ doc.effective_date|dmy }}</h2>{% include "ui/_issue_status.html" %}</div>
+    <div class="grid gap-3 p-5 text-sm sm:grid-cols-2">
+      <p>Отправитель: <strong>{{ erp_company.name }}</strong></p><p>Склад: <strong>{{ issue.warehouse.name }}</strong></p>
+      <p>{{ issue.get_operation_display }}{% if issue.article_name %} · {{ issue.article_name }}{% endif %}</p>
+      {% if issue.recipient %}<p>Получатель: <strong>{{ issue.recipient }}</strong></p>{% endif %}
+      {% if issue.source_number %}<p>Документ элеватора № {{ issue.source_number }}</p>{% endif %}
+      {% if doc.note %}<p>Комментарий: {{ doc.note }}</p>{% endif %}
+      <p>Оформил: {{ doc.actor|default:"—" }}</p>
+      {% if issue.cancelled %}<p>Сторно {{ doc.reversal.number }} от {{ doc.reversal.effective_date|dmy }} · {{ doc.reversal.note }}</p>{% endif %}
+    </div>
+    <table class="data-table">
+      <thead><tr><th>№</th><th>Товар</th><th>Место хранения</th><th class="text-right">Количество</th><th>Ед.</th>{% if issue.currency %}<th class="text-right">Цена</th><th class="text-right">Сумма</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr><td>{{ forloop.counter }}</td><td>{{ row.product_name }}</td><td>{{ row.location.name }}</td>
+            <td class="text-right tabular-nums">{{ row.quantity|qty }}{% if row.bags %} ({{ row.bags }} меш.){% endif %}</td><td>{{ row.unit_code|unit }}</td>
+            {% if issue.currency %}<td class="text-right tabular-nums">{{ row.price_text }}</td><td class="text-right tabular-nums">{{ row.amount|money }}</td>{% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+      {% if issue.currency %}<tfoot><tr><td colspan="6" class="text-right">Итого</td><td class="text-right font-semibold whitespace-nowrap">{{ issue.total|money }} {{ issue.currency }}</td></tr></tfoot>{% endif %}
+    </table>
+    <div class="hidden gap-4 p-5 text-sm print:flex">Отпустил ____________________ &nbsp; Получил ____________________</div>
+  </div>
+  {% if issue.posted and not issue.cancelled %}
+    <details class="mt-4 text-sm print:hidden">
+      <summary class="cursor-pointer text-slate-600">Отменить с записью в журнале (сторно)</summary>
+      <form method="post" action="{% url 'issue_action' issue.pk %}" class="mt-3 flex flex-wrap items-end gap-3">
+        {% csrf_token %}<input type="hidden" name="revision" value="{{ issue.revision }}">
+        <label>Дата отмены<input class="field-input w-36" name="effective_date" data-date="1" value="{% now 'd/m/Y' %}" required></label>
+        <label>Причина<input class="field-input" name="note" required maxlength="500"></label>
+        <button name="action" value="reverse" class="btn-ghost" data-confirm="Создать сторно? Исходная накладная останется в истории.">Сторнировать</button>
+      </form>
+    </details>
+  {% endif %}
+{% endblock %}
