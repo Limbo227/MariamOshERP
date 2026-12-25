@@ -169,12 +169,12 @@ class Product(models.Model):
             raise ValidationError("Для товара в мешках укажите массу одного мешка, кг.")
         if self.unit_weight_kg is not None and self.unit_weight_kg <= 0:
             raise ValidationError("Масса единицы должна быть больше нуля.")
-        if self.pk and self.stock_moves.exists():
+        if self.pk and (self.stock_moves.exists() or self.recipe_uses.exists() or self.recipe_versions.exists()):
             previous = Product.objects.get(pk=self.pk)
             locked = ("category_id", "unit", "package_kg", "sack_id", "unit_weight_kg")
             if any(getattr(previous, field) != getattr(self, field) for field in locked):
                 raise ValidationError(
-                    "У товара с движениями нельзя менять тип, единицу, массу единицы, фасовку или мешок."
+                    "У товара с движениями или рецептом нельзя менять тип, единицу, массу единицы, фасовку или мешок."
                 )
 
     def _prepare_identity(self):

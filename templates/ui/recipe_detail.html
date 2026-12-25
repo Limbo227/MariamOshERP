@@ -1,0 +1,43 @@
+{% extends "ui/shell.html" %}
+{% load ui_format %}
+{% block title %}Рецепт · {{ product.name }}{% endblock %}
+{% block breadcrumb %}Производство / Рецепты{% endblock %}
+{% block heading %}{{ product.name }}{% endblock %}
+{% block content %}
+  <div class="mb-4 flex flex-wrap gap-2">
+    <a class="btn-ghost" href="{% url 'recipe_list' %}">Все рецепты</a>
+    {% if can.recipe_edit %}
+      <a class="btn-primary" href="{% url 'recipe_edit' product.pk %}">{% if current.enabled %}Изменить рецепт{% elif current %}Проверить и включить{% else %}Создать рецепт{% endif %}</a>
+      {% if current.enabled %}
+        <form method="post" action="{% url 'recipe_disable' product.pk %}">{% csrf_token %}
+          <input type="hidden" name="version" value="{{ current.number }}">
+          <button class="btn-ghost text-red-700" data-confirm="Отключить рецепт? При новых выпусках этого товара материалы и мешки не будут списываться.">Отключить</button>
+        </form>
+      {% endif %}
+    {% endif %}
+  </div>
+  <div class="card max-w-3xl">
+    <div class="card-head"><h2 class="font-semibold">На 1 {{ unit }} · {{ product.sku }}</h2>
+      {% if current.enabled %}<span class="badge badge-ok">Действует · версия {{ current.number }}</span>{% elif current %}<span class="badge">Отключён</span>{% endif %}
+    </div>
+    {% if current and not current.enabled %}<p class="p-4 text-sm text-amber-950">Для новых выпусков автоматическое списание отключено. Ниже сохранённый состав.</p>{% endif %}
+    <ul class="divide-y divide-slate-100">
+      {% for line in current.materials.all %}
+        <li class="flex justify-between gap-4 px-4 py-3"><span>{{ line.product.name }} <span class="text-xs text-slate-500">{{ line.product.sku }}</span></span><b>{{ line.quantity|qty }} {{ line.product.unit|unit }}</b></li>
+      {% empty %}
+        <li class="p-4">{% if legacy %}По прежней привязке списывается 1 шт. «{{ legacy.name }}».{% else %}Рецепт ещё не задан. При выпуске материалы автоматически не списываются.{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% if history %}
+    <div class="card mt-5 max-w-3xl">
+      <div class="card-head"><h2 class="font-semibold">История изменений</h2></div>
+      {% for version in history %}
+        <details class="border-t border-line px-4 py-3 text-sm">
+          <summary class="cursor-pointer">Версия {{ version.number }} · {% if not version.enabled %}Отключён · {% endif %}{{ version.created_at|date:"d/m/Y H:i" }} · {% if version.author %}{{ version.author.get_full_name|default:version.author.username }}{% else %}Система{% endif %}</summary>
+          <ul class="mt-2 text-slate-600">{% for line in version.materials.all %}<li>{{ line.product.name }} — {{ line.quantity|qty }} {{ line.product.unit|unit }}</li>{% endfor %}</ul>
+        </details>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endblock %}

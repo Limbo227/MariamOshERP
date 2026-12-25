@@ -25,6 +25,7 @@ RECEIPT = "receipt"
 STOCK = "stock"
 SALES = "sales"
 PRODUCTION = "production"
+EDIT_RECIPES = "edit_recipes"
 LAB = "lab"
 PARTIES = "parties"
 DIRECTORIES = "directories"
@@ -39,6 +40,7 @@ RIGHTS = {
     STOCK: "Склад: остатки и движения",
     SALES: "Продажи и долги покупателей",
     PRODUCTION: "Выпуск продукции",
+    EDIT_RECIPES: "Создание и изменение рецептов",
     LAB: "Лаборатория",
     PARTIES: "Контрагенты: смотреть, добавлять, исправлять",
     DIRECTORIES: "Справочники и настройки: номенклатура, склады, кассы и счета, статьи, виды операций",
@@ -90,7 +92,7 @@ ROLES = {
     ),
     "cashier": Role(
         "Кассир",
-        frozenset({CASH, RECEIPT, STOCK, SALES, PRODUCTION, PARTIES}),
+        frozenset({CASH, RECEIPT, STOCK, SALES, PRODUCTION, EDIT_RECIPES, PARTIES}),
         (
             "cash_in",
             "cash_out",

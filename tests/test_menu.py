@@ -59,11 +59,26 @@ def test_the_top_bar_has_the_blocks_of_the_role_and_their_panels(client):
     assert 'id="ws-fav-list"' in html and 'id="ws-strip"' in html
 
 
-def test_a_block_the_role_has_no_page_in_is_not_on_the_bar(client):
+def test_operator_has_no_production_or_recipes_in_menu(client, settings):
     person(client, "oper", "operator")
     html = workplace(client)
     assert 'data-block="buying"' in html and 'data-block="finance"' in html
-    assert 'data-block="sales"' not in html and 'data-block="production"' not in html
+    assert 'data-block="sales"' not in html
+    for name in ("production_list", "production_create"):
+        assert f'href="{reverse(name)}"' not in html
+        assert client.get(reverse(name)).status_code == (403 if "flour" in settings.ERP_SECTIONS else 404)
+    assert 'data-block="production"' not in html and reverse("recipe_list") not in html
+    enabled = {"flour", "recipes"}.issubset(settings.ERP_SECTIONS)
+    assert client.get(reverse("recipe_list")).status_code == (403 if enabled else 404)
+
+
+def test_cashier_sees_recipes_only_where_enabled(client, settings):
+    person(client, "kassir", "cashier")
+    html = workplace(client)
+    if {"flour", "recipes"}.issubset(settings.ERP_SECTIONS):
+        assert 'data-block="production"' in html and reverse("recipe_list") in html
+    else:
+        assert reverse("recipe_list") not in html
 
 
 def test_a_page_says_which_block_it_belongs_to(client):

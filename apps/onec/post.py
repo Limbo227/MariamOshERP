@@ -241,6 +241,8 @@ class Loader:
             if milled and wheat:
                 inputs.append({"product": self.products[wheat], "location": self.place(wheat)[1], "quantity": milled})
             record_production(
+                # The import already carries the historical consumption. Current recipes must not add to it.
+                use_recipes=False,
                 effective_date=output.date,
                 outputs=outputs,
                 inputs=inputs,

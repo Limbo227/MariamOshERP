@@ -1,0 +1,48 @@
+{% extends "ui/shell.html" %}
+{% load static ui_format %}
+{% block title %}Рецепт · {{ product.name }}{% endblock %}
+{% block breadcrumb %}Производство / Рецепты / {{ product.sku }}{% endblock %}
+{% block heading %}{% if current %}Изменить рецепт{% else %}Новый рецепт{% endif %}{% endblock %}
+{% block content %}
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div><h2 class="text-lg font-semibold">{{ product.name }}</h2>
+      <p class="mt-1 text-sm text-slate-600">Укажите расход на 1 {{ unit }} готовой продукции. Например, для одного мешка муки нужен один пустой мешок.</p>
+    </div>
+    <a class="btn-ghost" href="{% url 'recipe_list' %}">Другой товар</a>
+  </div>
+  {% if hint %}<p class="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">{{ hint }}</p>{% endif %}
+  {% if error or lines.non_form_errors %}<div role="alert" class="mb-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900">{{ error }}{{ lines.non_form_errors }}
+    {% if error %}<a class="underline" href="{% url 'recipe_edit' product.pk %}">Загрузить актуальный рецепт</a>{% endif %}</div>{% endif %}
+  <form method="post" id="recipe-form" class="space-y-4">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ version }}">
+    {{ lines.management_form }}
+    <datalist id="materials">{% for label in items %}<option value="{{ label }}"></option>{% endfor %}</datalist>
+    <div class="card overflow-hidden">
+      <div class="card-head flex-wrap gap-3">
+        <h3 class="font-semibold">Состав рецепта</h3>
+        <label class="flex items-center gap-2 text-sm">Расчёт на <input type="text" inputmode="decimal" value="100" class="field-input w-24 text-right" id="batch"> {% if unit == "мешок" %}меш.{% else %}{{ unit }}{% endif %}</label>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="data-table">
+          <thead><tr><th class="w-1/2">Материал</th><th>На 1 {{ unit }}</th><th>Ед.</th><th class="text-right">На выпуск</th><th></th></tr></thead>
+          <tbody id="recipe-rows">{% for row in lines %}{% include "ui/_recipe_line.html" %}{% endfor %}</tbody>
+        </table>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line p-4">
+        <button id="add-material" type="button" class="btn-ghost">{% icon "plus" "h-4 w-4" %}Добавить материал</button>
+        {% if can.product_create %}<a href="{% url 'product_create' %}?kind=PACKAGING" target="_blank" rel="noopener" class="text-sm text-accent-ink underline">Новый материал в справочнике ↗</a>{% endif %}
+      </div>
+    </div>
+    <p class="text-sm text-slate-600">Расчёт на выпуск приведён для проверки. Сохраняется только расход на единицу. Ранее проведённые выпуски сохранят прежние нормы.</p>
+    <div class="flex flex-wrap gap-2">
+      <button type="submit" class="btn-primary"{% if not items %} disabled{% endif %}>{% icon "check" "h-4 w-4" %}{% if current and not current.enabled %}Сохранить и включить{% else %}Сохранить рецепт{% endif %}</button>
+      <a class="btn-ghost" href="{% url 'recipe_list' %}">Отмена</a>
+      {% if current %}<a class="btn-ghost" href="{% url 'recipe_detail' product.pk %}">История и отключение</a>{% endif %}
+    </div>
+    {% if not items %}<p class="text-sm text-amber-950">Добавьте в справочник тару или материал и обновите страницу.</p>{% endif %}
+    <template id="blank-material"><table><tbody>{% include "ui/_recipe_line.html" with row=lines.empty_form %}</tbody></table></template>
+  </form>
+  {{ items|json_script:"material-data" }}
+  <script src="{% static 'js/recipe.js' %}" defer></script>
+{% endblock %}

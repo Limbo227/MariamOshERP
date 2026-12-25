@@ -5,6 +5,39 @@ from django.db.models import Q
 from apps.core.models import FrozenLine
 
 
+class RecipeVersion(models.Model):
+    """Each change is a new version. Existing reports keep their original version."""
+
+    product = models.ForeignKey("inventory.Product", on_delete=models.PROTECT, related_name="recipe_versions")
+    number = models.PositiveIntegerField("Версия")
+    enabled = models.BooleanField("Применять при выпуске", default=True)
+    author = models.ForeignKey("core.User", null=True, on_delete=models.PROTECT, related_name="recipe_versions")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "recipe_version"
+        ordering = ["-number"]
+        constraints = [models.UniqueConstraint(fields=["product", "number"], name="recipe_product_version")]
+        verbose_name = "Версия рецепта"
+        verbose_name_plural = "Версии рецептов"
+
+
+class RecipeMaterial(models.Model):
+    recipe = models.ForeignKey(RecipeVersion, on_delete=models.CASCADE, related_name="materials")
+    product = models.ForeignKey("inventory.Product", on_delete=models.PROTECT, related_name="recipe_uses")
+    quantity = models.DecimalField("Расход на единицу", max_digits=15, decimal_places=3)
+
+    class Meta:
+        db_table = "recipe_material"
+        ordering = ["pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["recipe", "product"], name="recipe_material_once"),
+            models.CheckConstraint(condition=Q(quantity__gt=0), name="recipe_material_positive"),
+        ]
+        verbose_name = "Материал рецепта"
+        verbose_name_plural = "Материалы рецепта"
+
+
 class ProductionReport(models.Model):
     document = models.OneToOneField("core.Document", on_delete=models.PROTECT, related_name="production")
 
@@ -25,6 +58,7 @@ class ProductionReport(models.Model):
 
 
 class OutputLine(FrozenLine):
+    recipe = models.ForeignKey(RecipeVersion, null=True, blank=True, on_delete=models.PROTECT, related_name="outputs")
     report = models.ForeignKey(ProductionReport, on_delete=models.PROTECT, related_name="outputs")
     product = models.ForeignKey("inventory.Product", on_delete=models.PROTECT, related_name="output_lines")
     location = models.ForeignKey("inventory.StorageLocation", on_delete=models.PROTECT, related_name="output_lines")
@@ -50,6 +84,10 @@ class OutputLine(FrozenLine):
         ensure_location(self.product, self.location)
         if not self.product_id:
             return
+        if self.recipe_id:
+            if self.recipe.product_id != self.product_id or self.packaging_location_id:
+                raise ValidationError("Проверьте рецепт продукции. Тара списывается в составе рецепта.")
+            return
         pieces = sack_pieces(self.product, self.quantity, self.bags)
         if pieces and not self.packaging_location_id:
             raise ValidationError("Укажите, откуда списать пустые мешки.")
@@ -60,6 +98,7 @@ class OutputLine(FrozenLine):
 
 
 class InputLine(FrozenLine):
+    from_recipe = models.BooleanField(default=False)
     report = models.ForeignKey(ProductionReport, on_delete=models.PROTECT, related_name="inputs")
     product = models.ForeignKey("inventory.Product", on_delete=models.PROTECT, related_name="input_lines")
     location = models.ForeignKey("inventory.StorageLocation", on_delete=models.PROTECT, related_name="input_lines")

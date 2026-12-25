@@ -9,14 +9,15 @@
     {% if locked %}
       {% include "ui/_doc_bar.html" with form_id="" state=state close_url=close_url note=locked %}
     {% else %}
-      {% include "ui/_doc_bar.html" with form_id="output-form" state=state close_url=close_url post_confirm="Провести выпуск заново? Продукция и пустые мешки пересчитаются." %}
+      {% include "ui/_doc_bar.html" with form_id="output-form" state=state close_url=close_url post_confirm="Провести выпуск заново? Продукция и расход материалов пересчитаются." %}
     {% endif %}
   {% else %}
-    <p class="mb-4 max-w-3xl text-sm text-slate-600">Напишите продукт (например «барс») и выберите из подсказок, затем сколько мешков расфасовано. Отруби, сечку и чан — в килограммах. Килограммы посчитаются сами, пустые мешки спишутся со склада при проведении.</p>
+    <p class="mb-4 max-w-3xl text-sm text-slate-600">Напишите продукт (например «барс») и выберите из подсказок, затем сколько мешков расфасовано. Отруби, сечку и чан — в килограммах. Килограммы посчитаются автоматически. Ниже появится расход материалов.</p>
   {% endif %}
   {% if error %}<div class="mb-4 max-w-4xl rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">{{ error|friendly }}</div>{% endif %}
   <form method="post" id="output-form" class="space-y-4">
     {% csrf_token %}
+    <input type="hidden" name="recipe_versions" value="{{ recipe_versions }}">
     <fieldset class="space-y-4" {% if locked %}disabled{% endif %}>
     <div class="card flex flex-wrap items-end gap-4 p-4">
       <label class="text-sm font-medium">Дата выпуска
@@ -64,8 +65,15 @@
     </div>
 
     {% if not locked %}
+    <div class="card">
+      <div class="card-head"><h2 class="font-semibold">Что спишется со склада</h2>
+        {% if can.recipe_list %}<a class="text-sm text-accent-ink underline" target="_blank" rel="noopener" href="{% url 'recipe_list' %}">Рецепты ↗</a>{% endif %}
+      </div>
+      <div class="space-y-2 p-4 text-sm" id="planned-materials" aria-live="polite">Укажите продукцию и количество.</div>
+      {% if report %}<p class="px-4 pb-4 text-xs text-slate-500">Для прежних позиций сохраняются нормы исходного выпуска. Расход, внесённый вручную, сохраняется отдельно.</p>{% endif %}
+    </div>
     <div class="flex flex-wrap gap-2">
-      <button name="action" value="post" class="btn-primary min-h-12 px-6 text-base" data-confirm="{% if report %}Провести выпуск заново? Продукция и пустые мешки пересчитаются.{% else %}Провести выпуск? Продукция встанет на склад, пустые мешки спишутся.{% endif %}">{% icon "check" "h-5 w-5" %}{% if report %}Провести и закрыть{% else %}Провести выпуск{% endif %}</button>
+      <button name="action" value="post" class="btn-primary min-h-12 px-6 text-base" data-confirm="{% if report %}Провести выпуск заново? Продукция и расход материалов пересчитаются.{% else %}Провести выпуск? Продукция поступит на склад, материалы спишутся.{% endif %}">{% icon "check" "h-5 w-5" %}{% if report %}Провести и закрыть{% else %}Провести выпуск{% endif %}</button>
       <a href="{% url 'production_list' %}" class="btn-ghost min-h-12">{% if report %}Закрыть{% else %}Отмена{% endif %}</a>
     </div>
     {% endif %}
@@ -73,16 +81,20 @@
   </form>
   {% if report %}
     <div class="card mt-4 max-w-xl">
-      <div class="card-head"><h2 class="text-base font-semibold">Списаны пустые мешки</h2></div>
+      <div class="card-head"><h2 class="text-base font-semibold">{% if locked %}Расход до отмены{% else %}Списано по документу{% endif %}</h2></div>
       <ul class="divide-y divide-slate-100 text-sm">
-        {% for move in sacks_used %}
-          <li class="flex justify-between gap-3 px-4 py-2"><span>{{ move.product.name }}</span><span class="tabular-nums">{{ move.qty_delta|qty }} шт</span></li>
+        {% for move in materials_used %}
+          <li class="flex justify-between gap-3 px-4 py-2"><span>{{ move.product.name }} · {{ move.location.warehouse.name }}</span><span class="tabular-nums">{{ move.qty_delta|qty }} {{ move.unit_code|unit }}</span></li>
         {% empty %}
-          <li class="px-4 py-3 text-slate-500">Мешки не списывались: у продуктов не указан пустой мешок.</li>
+          <li class="px-4 py-3 text-slate-500">Материалы не списывались.</li>
         {% endfor %}
       </ul>
     </div>
   {% endif %}
   {{ catalog_info|json_script:"catalog-info" }}
+  {% if not locked %}
+    {{ consumption|json_script:"output-materials" }}
+    <script src="{% static 'js/production-materials.js' %}" defer></script>
+  {% endif %}
   <script src="{% static 'js/lines.js' %}" defer></script>
 {% endblock %}

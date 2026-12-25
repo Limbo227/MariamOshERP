@@ -75,11 +75,13 @@ class ProductForm(StyledModelForm):
         store.empty_label = "Автоматически по типу и назначению"
         store.help_text = "Для новых поступлений. Например, покупное масло можно направить на склад готовой продукции."
         self.fields["for_resale"].help_text = "Добавляет товар в кассу. Готовая продукция доступна для продажи всегда."
-        locked = self.instance.pk and self.instance.stock_moves.exists()
+        locked = self.instance.pk and (
+            self.instance.stock_moves.exists() or self.instance.recipe_uses.exists() or self.instance.recipe_versions.exists()
+        )
         if locked:
             for name in ("category", "unit", "unit_weight_kg"):
                 self.fields[name].disabled = True
-            self.fields["unit"].help_text = "Товар уже двигался по складу: тип, единица и вес мешка не меняются. Новая фасовка — новый товар."
+            self.fields["unit"].help_text = "Товар используется в движениях или рецептах. Для другой единицы или фасовки создайте новый товар."
 
     def clean(self):
         cleaned = super().clean()

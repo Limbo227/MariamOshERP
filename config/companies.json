@@ -8,7 +8,7 @@
       "color": "#0e7a72",
       "port": 8000,
       "station": "Ош",
-      "sections": ["raw", "flour"],
+      "sections": ["raw", "flour", "recipes"],
       "service": "MariamERP"
     },
     {
@@ -19,7 +19,7 @@
       "color": "#1d4ed8",
       "port": 8001,
       "station": "Манас",
-      "sections": ["raw", "flour"]
+      "sections": ["raw", "flour", "recipes"]
     },
     {
       "code": "oil",

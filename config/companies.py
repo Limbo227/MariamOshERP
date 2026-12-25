@@ -23,6 +23,7 @@ COMPANIES_FILE = Path(__file__).resolve().parent / "companies.json"
 SECTIONS = {
     "raw": "Сырьё и вагоны",
     "flour": "Мука",
+    "recipes": "Рецепты готовой продукции",
 }
 
 # Without ERP_COMPANY the program runs from .env as before: every section, no number prefix.

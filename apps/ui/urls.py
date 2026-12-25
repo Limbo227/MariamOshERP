@@ -14,6 +14,7 @@ from apps.ui import (
     monitor,
     month,
     output,
+    recipes,
     reports,
     selling,
     stock,
@@ -24,6 +25,7 @@ from apps.ui.roles import (
     CASH,
     DEBTS,
     DIRECTORIES,
+    EDIT_RECIPES,
     EVERYONE,
     LAB,
     MONEY,
@@ -37,7 +39,7 @@ from apps.ui.roles import (
     STOCK,
     any_of,
 )
-from apps.ui.sections import CORE, FLOUR, RAW, page
+from apps.ui.sections import CORE, FLOUR, RAW, RECIPES, page
 
 # Every page names its section and its right.
 # The section: CORE for every company, or a section that config/companies.json switches on
@@ -114,6 +116,10 @@ urlpatterns = [
     page(CORE, RECEIPT, "receipts/<int:pk>/", flow.receipt_detail, name="receipt_detail"),
     page(CORE, RECEIPT, "receipts/<int:pk>/reverse/", flow.receipt_reverse, name="receipt_reverse"),
     page(CORE, RECEIPT, "receipts/<int:pk>/delete/", flow.receipt_delete, name="receipt_delete"),
+    page(RECIPES, any_of(PRODUCTION, EDIT_RECIPES), "production/recipes/", recipes.recipe_list, name="recipe_list"),
+    page(RECIPES, any_of(PRODUCTION, EDIT_RECIPES), "production/recipes/<int:pk>/", recipes.recipe_detail, name="recipe_detail"),
+    page(RECIPES, EDIT_RECIPES, "production/recipes/<int:pk>/edit/", recipes.recipe_edit, name="recipe_edit"),
+    page(RECIPES, EDIT_RECIPES, "production/recipes/<int:pk>/disable/", recipes.recipe_disable, name="recipe_disable"),
     page(FLOUR, PRODUCTION, "production/", output.production_list, name="production_list"),
     page(FLOUR, PRODUCTION, "production/new/", output.production_create, name="production_create"),
     page(FLOUR, PRODUCTION, "production/<int:pk>/", output.production_detail, name="production_detail"),

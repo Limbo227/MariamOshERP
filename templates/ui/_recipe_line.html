@@ -1,0 +1,10 @@
+{% load ui_format %}<tr{% if row.DELETE.value %} hidden{% endif %}>
+  <td class="min-w-64">{{ row.material }}<span class="block text-xs text-slate-500" data-stock></span>
+    <span class="text-sm text-red-700">{{ row.material.errors }}{{ row.non_field_errors }}</span></td>
+  <td class="min-w-32">{{ row.quantity }}<span class="text-sm text-red-700">{{ row.quantity.errors }}</span></td>
+  <td><select name="{{ row.unit.html_name }}" class="field-input min-w-24" data-unit="{{ row.unit.value|default:'' }}" aria-label="Единица расхода">
+    <option value="">Авто</option>
+  </select></td>
+  <td class="whitespace-nowrap text-right font-medium tabular-nums" data-total>—</td>
+  <td><span hidden>{{ row.DELETE }}</span><button type="button" data-remove class="btn-ghost" aria-label="Удалить материал">{% icon "x" "h-4 w-4" %}</button></td>
+</tr>
