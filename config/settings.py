@@ -41,7 +41,10 @@ DEBUG = ENV.get("DJANGO_DEBUG", "false").lower() == "true"
 # Set to false only where the site is opened over plain http, as on the Windows
 # server at http://127.0.0.1:8000. A browser does not keep Secure cookies there.
 HTTPS = ENV.get("DJANGO_HTTPS", "true").strip().lower() == "true"
-ALLOWED_HOSTS = ENV.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+ALLOWED_HOSTS = [h.strip() for h in ENV.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()]
+# Tailscale serve takes https from a phone and passes plain http on to 127.0.0.1. The browser's
+# Origin is then https while Django sees http, and sign-in gets 403 unless the address is here.
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in ENV.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
 INSTALLED_APPS = [
     "apps.core",
     "apps.inventory",
