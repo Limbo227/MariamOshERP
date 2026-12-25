@@ -24,6 +24,8 @@ SECTIONS = {
     "raw": "Сырьё и вагоны",
     "flour": "Мука",
     "recipes": "Рецепты готовой продукции",
+    "warehouse_issues": "Расходные накладные и сверка предприятий",
+    "mill_feed": "Подача зерна на мельницу",
 }
 
 # Without ERP_COMPANY the program runs from .env as before: every section, no number prefix.

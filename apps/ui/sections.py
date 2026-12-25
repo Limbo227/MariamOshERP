@@ -24,9 +24,13 @@ CORE = "core"
 RAW = "raw"  # «Сырьё и вагоны»: договоры, спецификации, поставки и вагоны, анализы вагонов
 FLOUR = "flour"  # «Мука»: выпуск муки, контроль муки
 RECIPES = "recipes"
+WAREHOUSE_ISSUES = "warehouse_issues"
+MILL_FEED = "mill_feed"
 
 
 def enabled(section):
+    if section == MILL_FEED:
+        return {WAREHOUSE_ISSUES, MILL_FEED}.issubset(settings.ERP_SECTIONS)
     if section == RECIPES:
         return FLOUR in settings.ERP_SECTIONS and RECIPES in settings.ERP_SECTIONS
     return section == CORE or section in settings.ERP_SECTIONS

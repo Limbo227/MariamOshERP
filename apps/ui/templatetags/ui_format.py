@@ -145,7 +145,7 @@ SECTIONS = {
         "settlements",
         "settlement_opening",
     },
-    "stock": {"stock_list", "move_list"},
+    "stock": {"stock_list", "move_list", "issue_list", "issue_create", "issue_detail", "issue_edit"},
     "reports": {
         "report_month",
         "report_procurement",
@@ -156,6 +156,7 @@ SECTIONS = {
         "report_sales",
         "report_debtors",
         "report_debtor",
+        "report_group",
         "report_stock",
     },
     "production": {

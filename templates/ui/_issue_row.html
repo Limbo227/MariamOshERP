@@ -1,0 +1,10 @@
+<tr{% if row.DELETE.value %} hidden{% endif %}>
+  <td class="min-w-64">{{ row.product }}<span class="text-red-700">{{ row.product.errors }}{{ row.non_field_errors }}</span></td>
+  <td data-place class="min-w-32">{{ row.location }}<span class="text-red-700">{{ row.location.errors }}</span></td>
+  <td class="text-right whitespace-nowrap tabular-nums" data-stock>—</td>
+  <td class="min-w-32">{{ row.quantity }}<span class="text-red-700">{{ row.quantity.errors }}</span></td>
+  <td data-unit>—</td>
+  <td data-op="GROUP" class="min-w-32">{{ row.price }}<span class="text-red-700">{{ row.price.errors }}</span></td>
+  <td data-op="GROUP" data-amount class="text-right whitespace-nowrap tabular-nums">—</td>
+  <td><span hidden>{{ row.DELETE }}</span><button type="button" data-remove class="btn-ghost" aria-label="Удалить строку">×</button></td>
+</tr>

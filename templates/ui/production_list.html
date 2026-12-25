@@ -5,7 +5,7 @@
 {% block heading %}Выпуск продукции{% endblock %}
 {% block content %}
   <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-    <p class="max-w-3xl text-sm text-slate-600">Каждая строка — выпуск за день: сколько мешков расфасовано. Мука считается по мешкам. Расход пшеницы вносится отдельно в конце месяца.</p>
+    <p class="max-w-3xl text-sm text-slate-600">Каждая строка — выпуск за день: сколько мешков расфасовано. Мука считается по мешкам.{% if can.issue_create and erp_sections.mill_feed %} <a class="underline" href="{% url 'issue_create' %}?operation=MILL">Подача зерна с элеватора</a> оформляется отдельно.{% endif %}</p>
     {% if can.recipe_list %}<a class="btn-ghost" href="{% url 'recipe_list' %}">Рецепты</a>{% endif %}
     <a href="{% url 'production_create' %}" class="btn-primary">{% icon "plus" "h-4 w-4" %}Выпуск за день</a>
   </div>

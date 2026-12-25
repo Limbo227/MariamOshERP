@@ -2,4 +2,5 @@
 <nav class="mb-4 flex gap-1 overflow-x-auto border-b border-line" aria-label="Склад">
   {% if can.stock_list %}<a class="{% tab_class request 'stock_list' %}" href="{% url 'stock_list' %}">Остатки</a>{% endif %}
   {% if can.move_list %}<a class="{% tab_class request 'move_list' %}" href="{% url 'move_list' %}">Движения</a>{% endif %}
+  {% if can.issue_list %}<a class="{% tab_class request 'issue_list' 'issue_create' 'issue_detail' 'issue_edit' %}" href="{% url 'issue_list' %}">Расходные накладные</a>{% endif %}
 </nav>

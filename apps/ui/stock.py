@@ -1,14 +1,13 @@
 
 from django.db.models import Q
 from django.shortcuts import render
-from django.urls import reverse
 
 from apps.core.models import Document
-from apps.finance.models import MoneyDocument
-from apps.inventory.models import GoodsReceipt, Product, ProductCategory, StockMove, Warehouse
+from apps.inventory.models import Product, ProductCategory, StockMove, Warehouse
 from apps.inventory.queries import stock_by_warehouse
 from apps.ui.fields import parse_day
 from apps.ui.http import erp_page, pager, show_cancelled, without_cancelled
+from apps.ui.related import document_links
 
 
 def _as_of(value):
@@ -65,20 +64,15 @@ def move_list(request):
     page, query = pager(request, qs)
     moves = list(page.object_list)
     doc_ids = [move.document_id for move in moves]
+    links = document_links(request.user, doc_ids)
     cancelled_docs = set(
         Document.objects.filter(pk__in=doc_ids)
         .filter(Q(kind=Document.Kind.REVERSAL) | Q(reversal__isnull=False))
         .values_list("pk", flat=True)
     )
-    receipts = dict(GoodsReceipt.objects.filter(document_id__in=doc_ids).values_list("document_id", "pk"))
-    money = dict(MoneyDocument.objects.filter(document_id__in=doc_ids).values_list("document_id", "pk"))
     for move in moves:
         move.is_cancelled = move.document_id in cancelled_docs
-        move.ui_url = ""
-        if move.document_id in receipts:
-            move.ui_url = reverse("receipt_detail", args=[receipts[move.document_id]])
-        elif move.document_id in money:
-            move.ui_url = reverse("money_detail", args=[money[move.document_id]])
+        move.ui_url = links.get(move.document_id, "")
     page.object_list = moves
     return render(
         request,

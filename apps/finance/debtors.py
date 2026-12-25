@@ -97,6 +97,7 @@ def _items(end, party=None, lanes=LANES):
         "document__kind",
         "document__note",
         "document__reverses__kind",
+        "document__reverses_id",
     ).order_by("effective_date", "pk")
 
 
@@ -173,3 +174,45 @@ def statement(party, start, end, currency="KGS", lanes=LANES):
         balance += row["signed"]
         row["balance"] = balance
     return opening, rows, balance
+
+
+def group_statement(party, start, end, currency):
+    """Read-only. One open item per settlement effect, never add the MoneyMove a second time."""
+    from apps.finance.models import MoneyAccount, MoneyDocument
+
+    lanes = (OpenItem.Lane.GROUP, OpenItem.Lane.RECEIVABLE, OpenItem.Lane.PAYABLE)
+    opening, rows, closing = statement(party, start, end, currency=currency, lanes=lanes)
+    sources = {r["document__reverses_id"] or r["document_id"] for r in rows}
+    accounts = dict(MoneyDocument.objects.filter(document_id__in=sources)
+                    .values_list("document_id", "account__kind"))
+    totals = dict.fromkeys(("goods_out", "goods_in", "money_out", "money_in",
+                           "cash_out", "cash_in", "bank_out", "bank_in"), ZERO)
+    labels = {Document.Kind.RECEIPT: "Приёмка", Document.Kind.ISSUE: "Передача товара",
+              Document.Kind.SALE: "Продажа", Document.Kind.OPENING: "Начальный остаток",
+              Document.Kind.SETTLEMENT: "Зачёт"}
+    for row in rows:
+        original = row["document__reverses_id"]
+        source = original or row["document_id"]
+        kind = row["document__reverses__kind"] or row["document__kind"]
+        amount = row["signed"]
+        row["source"] = source
+        row["type"] = "other"
+        label = labels.get(kind, row["memo"])
+        if row["column"] != "other":
+            # Show a reversal as negative turnover on the same side, even in a later period.
+            out = (amount > 0) != bool(original)
+            side = "out" if out else "in"
+            value = amount if out else -amount
+            if kind == Document.Kind.MONEY:
+                row["type"] = "money"
+                cash = accounts.get(source) == MoneyAccount.Kind.CASH
+                label = "Касса" if cash else "Банк"
+                totals[("cash_" if cash else "bank_") + side] += value
+            else:
+                row["type"] = "goods"
+            totals[row["type"] + "_" + side] += value
+            row[side] = value
+        else:
+            row["out" if amount > 0 else "in"] = abs(amount)
+        row["label"] = ("Сторно · " if original else "") + label
+    return opening, rows, closing, totals

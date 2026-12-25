@@ -23,7 +23,14 @@ from apps.core.models import Organization, Party, User
 from apps.core.services import record_opening
 from apps.finance.models import CashOperation, ExpenseCategory, MoneyAccount, MoneyDocument
 from apps.finance.services import record_money
-from apps.inventory.models import Product, ProductCategory, StorageLocation, Warehouse
+from apps.inventory.issues import Op, save_issue
+from apps.inventory.models import (
+    Product,
+    ProductCategory,
+    StorageLocation,
+    Warehouse,
+    WriteOffArticle,
+)
 from apps.inventory.services import record_receipt
 from apps.procurement.services import record_purchase
 from apps.sales.services import sell_and_ship
@@ -90,6 +97,16 @@ def company(db):
     money("deposit-to-bank", cash, "10000", counter_account=bank)
     money("group-out", cash, "3000", party=group)
     money("group-in", bank, "7000", party=group)
+
+    issue = {"effective_date": DAY, "actor": None}
+    save_issue(
+        operation=Op.GROUP, warehouse=finished, customer=group, currency="KGS",
+        lines=[{"product": flour, "quantity": Decimal("500"), "price": Decimal("36")}], **issue,
+    )
+    save_issue(
+        operation=Op.WRITE_OFF, warehouse=raw, article=WriteOffArticle.objects.get(name="Брак"),
+        lines=[{"product": sack, "quantity": Decimal("5")}], **issue,
+    )
 
 
 def walk(client, user):
@@ -158,7 +175,7 @@ def walker(client, login, *roles):
 def test_the_cashier_walks_the_workplace_without_dead_ends(client, company):
     opened, problems = walk(client, walker(client, "kassir", "cashier"))
     assert problems == []
-    for name in ("cash_in", "cash_out", "cash_book", "money_detail", "receipt_detail", "stock_list", "deposit_create"):
+    for name in ("cash_in", "cash_out", "cash_book", "money_detail", "receipt_detail", "stock_list", "deposit_create", "issue_create", "issue_detail"):
         assert opened[name], name
     assert not opened["bank_statements"] and not opened["purchase_list"]
 
@@ -166,7 +183,7 @@ def test_the_cashier_walks_the_workplace_without_dead_ends(client, company):
 def test_the_operator_walks_the_workplace_without_dead_ends(client, company):
     opened, problems = walk(client, walker(client, "oper", "operator"))
     assert problems == []
-    for name in ("purchase_list", "purchase_detail", "receipt_detail", "bank_statements", "payment_create", "money_detail"):
+    for name in ("purchase_list", "purchase_detail", "receipt_detail", "bank_statements", "payment_create", "money_detail", "issue_create", "issue_detail"):
         assert opened[name], name
     assert not opened["sale_list"] and not opened["deposit_create"]
 
@@ -175,3 +192,4 @@ def test_the_boss_walks_the_workplace_without_dead_ends(client, company):
     opened, problems = walk(client, walker(client, "boss", "boss"))
     assert problems == []
     assert opened["sale_detail"] and opened["purchase_detail"] and opened["money_detail"]
+    assert opened["issue_detail"] and opened["article_list"] and opened["report_group"]

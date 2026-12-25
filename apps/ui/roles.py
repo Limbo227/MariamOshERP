@@ -23,6 +23,8 @@ PURCHASE = "purchase"
 PURCHASE_PRICES = "purchase_prices"
 RECEIPT = "receipt"
 STOCK = "stock"
+ISSUE = "issue"
+GROUP_STATEMENT = "group_statement"
 SALES = "sales"
 PRODUCTION = "production"
 EDIT_RECIPES = "edit_recipes"
@@ -38,6 +40,8 @@ RIGHTS = {
     PURCHASE_PRICES: "Закупочные цены и суммы в приёмках",
     RECEIPT: "Приёмка товара на склад",
     STOCK: "Склад: остатки и движения",
+    ISSUE: "Склад: оформление расходных накладных",
+    GROUP_STATEMENT: "Сверка предприятий: товары, касса и банк",
     SALES: "Продажи и долги покупателей",
     PRODUCTION: "Выпуск продукции",
     EDIT_RECIPES: "Создание и изменение рецептов",
@@ -92,7 +96,7 @@ ROLES = {
     ),
     "cashier": Role(
         "Кассир",
-        frozenset({CASH, RECEIPT, STOCK, SALES, PRODUCTION, EDIT_RECIPES, PARTIES}),
+        frozenset({CASH, RECEIPT, STOCK, ISSUE, SALES, PRODUCTION, EDIT_RECIPES, PARTIES}),
         (
             "cash_in",
             "cash_out",
@@ -108,7 +112,7 @@ ROLES = {
     ),
     "operator": Role(
         "Оператор",
-        frozenset({BANK, PURCHASE, PURCHASE_PRICES, RECEIPT, STOCK, PARTIES}),
+        frozenset({BANK, PURCHASE, PURCHASE_PRICES, RECEIPT, STOCK, ISSUE, PARTIES}),
         (
             "purchase_list",
             "materials_monitor",

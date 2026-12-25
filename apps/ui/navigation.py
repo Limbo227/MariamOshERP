@@ -91,8 +91,10 @@ BLOCKS = [
         "groups": [
             {
                 "label": "Склад",
-                "items": [("stock_list", "Остатки"), ("move_list", "Движения"), ("receipt_list", "Приёмки")],
-                "create": [("receipt_create", "Приёмка по заказу"), ("incoming_invoice", "Приходная накладная")],
+                "items": [("stock_list", "Остатки"), ("move_list", "Движения"), ("receipt_list", "Приёмки"),
+                          ("issue_list", "Расходные накладные")],
+                "create": [("receipt_create", "Приёмка по заказу"), ("incoming_invoice", "Приходная накладная"),
+                           ("issue_create", "Расходная накладная")],
             },
             {"label": "Отчёты", "items": [("report_stock", "Движение запасов")]},
         ],
@@ -151,7 +153,8 @@ BLOCKS = [
         "groups": [
             {"label": "Руководителю", "items": [("report_month", "Итоги месяца")]},
             {"label": "Деньги", "items": [("report_cashflow", "Денежный поток"), ("report_money", "Остатки денег")]},
-            {"label": "Расчёты", "items": [("report_debtors", "Дебиторы"), ("customer_debts", "Покупатели и долги")]},
+            {"label": "Расчёты", "items": [("report_debtors", "Дебиторы"), ("report_group", "Сверка предприятий"),
+                                           ("customer_debts", "Покупатели и долги")]},
             {"label": "Продажи и склад", "items": [("report_sales", "Продажи"), ("report_stock", "Движение запасов")]},
             {
                 "label": "Закупки",
@@ -175,6 +178,7 @@ BLOCKS = [
                     ("product_list", "Номенклатура"),
                     ("party_list", "Контрагенты"),
                     ("warehouse_list", "Склады"),
+                    ("article_list", "Статьи списания"),
                 ],
             },
         ],

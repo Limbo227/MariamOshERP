@@ -160,6 +160,11 @@ def _draft_snapshot(document):
             for line in document.receipt.lines.select_related("product")
         ]
     elif document.kind == Document.Kind.ISSUE:
+        if document.issue.operation:
+            from apps.inventory.issues import snapshot
+
+            data.update(snapshot(document.issue, document.issue.lines.select_related("product")))
+            return data
         data["lines"] = [
             {"product": line.product.sku, "quantity": line.quantity}
             for line in document.issue.lines.select_related("product")
