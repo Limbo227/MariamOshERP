@@ -34,59 +34,56 @@
     <div class="card p-4"><span class="text-sm text-slate-500">Ушло</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ report.total_out|money }}</p></div>
     <div class="card p-4"><span class="text-sm text-slate-500">Остаток на конец</span><p class="mt-1 text-xl font-semibold tabular-nums">{{ report.closing|money }}</p></div>
   </div>
+  {% if not months_mode %}
+  {# Two columns: what came in on the left, what went out on the right. The heading with the total stays on the screen. #}
+  <div class="grid items-start gap-4 lg:grid-cols-2 print:grid-cols-2">
+    {% for side, title, total, month_totals in sides %}
+      <div class="card overflow-x-auto">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="flow-title">{{ title }}</th>
+              <th class="flow-title text-right tabular-nums {% if forloop.first %}text-emerald-700{% endif %}">{{ total|money }}</th>
+            </tr>
+          </thead>
+          <tbody>{% include "ui/_flow_lines.html" %}</tbody>
+        </table>
+      </div>
+    {% endfor %}
+  </div>
+  {% else %}
   <div class="card overflow-x-auto">
-    <table class="data-table">
+    <table class="data-table is-months">
       <thead>
         <tr>
           <th>Статья</th>
           <th class="text-right">Итого</th>
-          {% if months_mode %}{% for name in month_names %}<th class="text-right">{{ name }}</th>{% endfor %}{% endif %}
+          {% for name in month_names %}<th class="text-right">{{ name }}</th>{% endfor %}
         </tr>
       </thead>
       <tbody>
         <tr class="bg-slate-100 font-semibold">
           <td>Остаток на начало</td>
           <td class="text-right tabular-nums">{{ report.opening|money }}</td>
-          {% if months_mode %}{% for value in report.month_opening %}<td class="text-right tabular-nums">{{ value|money }}</td>{% endfor %}{% endif %}
+          {% for value in report.month_opening %}<td class="text-right tabular-nums">{{ value|money }}</td>{% endfor %}
         </tr>
         {% for side, title, total, month_totals in sides %}
           <tr class="bg-slate-100 font-semibold">
             <td>{{ title }}</td>
             <td class="text-right tabular-nums {% if forloop.first %}text-emerald-700{% endif %}">{{ total|money }}</td>
-            {% if months_mode %}{% for value in month_totals %}<td class="text-right tabular-nums">{{ value|money }}</td>{% endfor %}{% endif %}
+            {% for value in month_totals %}<td class="text-right tabular-nums">{{ value|money }}</td>{% endfor %}
           </tr>
-          {% for section in side %}
-            <tr class="font-semibold">
-              <td class="pl-6">{% if section.url %}<a class="underline decoration-slate-300" href="{{ section.url }}">{{ section.label }}</a>{% else %}{{ section.label }}{% endif %}</td>
-              <td class="text-right tabular-nums">{{ section.total|money }}</td>
-              {% if months_mode %}{% for value in section.months %}<td class="text-right tabular-nums">{% if value %}{{ value|money }}{% endif %}</td>{% endfor %}{% endif %}
-            </tr>
-            {% for line in section.lines %}
-              <tr>
-                <td class="pl-10 {% if line.children %}font-medium{% endif %}">{% if line.url %}<a class="underline decoration-slate-300" href="{{ line.url }}">{{ line.label }}</a>{% else %}{{ line.label }}{% endif %}</td>
-                <td class="text-right tabular-nums">{{ line.amount|money }}</td>
-                {% if months_mode %}{% for value in line.months %}<td class="text-right tabular-nums">{% if value %}{{ value|money }}{% endif %}</td>{% endfor %}{% endif %}
-              </tr>
-              {% for child in line.children %}
-                <tr class="text-slate-600">
-                  <td class="pl-14">{% if child.url %}<a class="underline decoration-slate-300" href="{{ child.url }}">{{ child.label }}</a>{% else %}{{ child.label }}{% endif %}</td>
-                  <td class="text-right tabular-nums">{{ child.amount|money }}</td>
-                  {% if months_mode %}{% for value in child.months %}<td class="text-right tabular-nums">{% if value %}{{ value|money }}{% endif %}</td>{% endfor %}{% endif %}
-                </tr>
-              {% endfor %}
-            {% endfor %}
-          {% empty %}
-            <tr><td colspan="2" class="px-3 py-4 text-center text-slate-500">За период движений нет.</td></tr>
-          {% endfor %}
+          {% include "ui/_flow_lines.html" %}
         {% endfor %}
         <tr class="bg-slate-100 font-semibold">
           <td>Остаток на конец</td>
           <td class="text-right tabular-nums">{{ report.closing|money }}</td>
-          {% if months_mode %}{% for value in report.month_closing %}<td class="text-right tabular-nums">{{ value|money }}</td>{% endfor %}{% endif %}
+          {% for value in report.month_closing %}<td class="text-right tabular-nums">{{ value|money }}</td>{% endfor %}
         </tr>
       </tbody>
     </table>
   </div>
+  {% endif %}
   <p class="mt-4 max-w-3xl text-sm text-slate-600">
     «Расходы предприятия» — только расходы на работу предприятия. Деньги собственнику, вложения, передачи в наши предприятия и займы показаны отдельно: это не расходы.
     Расход, на который сотрудник отчитался из подотчёта, и займ, удержанный из зарплаты, стоят в своей статье; в строках «Под отчёт» и «Займы» они вычтены, поэтому итог совпадает с кассой.

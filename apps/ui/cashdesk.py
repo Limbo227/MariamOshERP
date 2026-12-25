@@ -43,7 +43,7 @@ from apps.ui.access import default_account, fit_accounts, may_handle_money, own_
 from apps.ui.cashforms import article_field, articles, next_url
 from apps.ui.fields import StyledForm, date_field, money_field, parse_day
 from apps.ui.formatting import format_money
-from apps.ui.http import erp_page, error_text, pager
+from apps.ui.http import erp_page, error_text, pager, reversed_ids
 from apps.ui.money import add_operation_choice
 
 
@@ -91,6 +91,7 @@ def cash_book(request):
                 "party", "expense_category", "counter_account", "account", "sale__document"
             )
         }
+        cancelled = reversed_ids(move.document_id for move in moves)
         balance = opening
         for move in moves:
             doc = money.get(move.document_id)
@@ -124,6 +125,7 @@ def cash_book(request):
                     "income": move.amount_delta if move.amount_delta > 0 else None,
                     "spent": -move.amount_delta if move.amount_delta < 0 else None,
                     "balance": balance,
+                    "cancelled": move.document_id in cancelled,
                 }
             )
     return render(

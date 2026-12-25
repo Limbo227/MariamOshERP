@@ -1,7 +1,10 @@
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+from django.conf import settings
+from django.forms import Textarea
 from django.urls import reverse
 
 from apps.core.models import Organization, Party, User
@@ -404,3 +407,18 @@ def test_workplace_covers_reference_buying_receipt_and_money(boss_client):
     for url in pages:
         response = boss_client.get(url)
         assert response.status_code == 200, url
+
+
+def test_lists_and_reports_share_one_table_style(boss_client):
+    """A table is as wide as its columns (static/src/app.css), so none is stretched by hand."""
+    page = boss_client.get(reverse("report_cashflow")).content.decode()
+    assert "page-body" in page and "js/tables.js" in page
+    folder = Path(settings.BASE_DIR) / "templates" / "ui"
+    old = [path.name for path in folder.glob("*.html") if "min-w-full text-sm" in path.read_text("utf-8")]
+    assert old == []
+
+
+def test_note_field_leaves_room_for_the_save_button(boss_client):
+    form = boss_client.get(reverse("expense_create")).context["form"]
+    rows = [f.widget.attrs["rows"] for f in form.fields.values() if isinstance(f.widget, Textarea)]
+    assert rows and set(rows) == {3}

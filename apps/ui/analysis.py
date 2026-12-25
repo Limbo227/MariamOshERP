@@ -23,7 +23,7 @@ from apps.ui.access import has_right
 from apps.ui.export import csv_response, wants_file
 from apps.ui.fields import parse_day
 from apps.ui.formatting import unit_label
-from apps.ui.http import erp_page
+from apps.ui.http import erp_page, reversed_ids
 from apps.ui.related import document_links
 from apps.ui.roles import BANK, CASH, PURCHASE, SALES
 
@@ -218,8 +218,10 @@ def report_group(request):
         opening, rows, closing, totals = debts.group_statement(party, start, end, currency)
         shown = [row for row in rows if mode == "all" or row["type"] == mode]
         links = document_links(request.user, {row["source"] for row in shown})
+        cancelled = reversed_ids(row["document_id"] for row in shown)
         for row in shown:
             row["url"] = links.get(row["source"])
+            row["cancelled"] = row["document_id"] in cancelled
         context.update(opening=opening, rows=shown, closing=closing, absolute=abs(closing), totals=totals)
         if wants_file(request):
             out = [
@@ -276,6 +278,9 @@ def report_debtor(request, pk):
         out.append([end, "", "На конец", "", closing, ""])
         return csv_response(f"akt-sverki-{party.pk}-{start:%Y%m%d}-{end:%Y%m%d}", out)
     _link_documents(request.user, rows)
+    cancelled = reversed_ids(row["document_id"] for row in rows)
+    for row in rows:
+        row["cancelled"] = row["document_id"] in cancelled
     back = reverse("report_debtors") + "?" + urlencode(
         {"date_from": start.isoformat(), "date_to": end.isoformat(), **({} if tab == "all" else {"tab": tab})}
     )

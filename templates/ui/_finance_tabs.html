@@ -1,5 +1,5 @@
 {% load ui_format %}
-<nav class="mb-4 flex gap-1 overflow-x-auto border-b border-line print:hidden" aria-label="Финансы">
+<nav class="mb-4 flex flex-wrap gap-x-1 border-b border-line print:hidden" aria-label="Финансы">
   {% if can.cash_in %}<a class="{% tab_class request 'cash_in' 'customer_receipt_create' 'income_create' 'group_in_create' 'loan_return' %}" href="{% url 'cash_in' %}">Поступления</a>{% endif %}
   {% if can.cash_out %}<a class="{% tab_class request 'cash_out' 'expense_create' 'payment_create' 'shipment_expense_create' 'group_out_create' 'loan_give' 'deposit_create' 'transfer_create' 'convert_create' %}" href="{% url 'cash_out' %}">Расходы</a>{% endif %}
   {% if can.cash_book %}<a class="{% tab_class request 'cash_book' %}" href="{% url 'cash_book' %}">{% money_word request 'cash_book' %}</a>{% endif %}

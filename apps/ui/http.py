@@ -136,6 +136,13 @@ def show_cancelled(request):
     return request.GET.get("cancelled") == "1"
 
 
+def reversed_ids(document_ids):
+    """Which of these documents were cancelled: a reversal document stands against them."""
+    from apps.core.models import Document
+
+    return set(Document.objects.filter(reverses_id__in=set(document_ids)).values_list("reverses_id", flat=True))
+
+
 def without_cancelled(queryset, prefix="document"):
     """Hide cancelled documents and the technical reversal documents behind them."""
     return queryset.exclude(**{f"{prefix}__kind": "REVERSAL"}).filter(**{f"{prefix}__reversal__isnull": True})

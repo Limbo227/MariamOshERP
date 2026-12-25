@@ -23,21 +23,22 @@
     {% include "ui/_cancelled_toggle.html" %}
     <button class="btn-ghost">Показать</button>
   </form>
-  <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
-    <table class="min-w-full text-sm">
+  <div class="card overflow-x-auto">
+    <table class="data-table">
       <thead class="bg-slate-50 text-left text-slate-500"><tr>
-        <th class="px-3 py-2">Дата</th><th class="px-3 py-2">Документ</th><th class="px-3 py-2">Товар</th><th class="px-3 py-2">Склад</th><th class="px-3 py-2 text-right">Изменение</th>
+        <th class="px-3 py-2">Дата</th><th class="px-3 py-2">Документ</th><th class="px-3 py-2">Товар</th><th class="px-3 py-2">Склад</th><th class="px-3 py-2">Состояние</th><th class="px-3 py-2 text-right">Изменение</th>
       </tr></thead>
       <tbody>
         {% for move in page %}
           <tr class="border-t border-slate-100 {% if move.is_cancelled %}text-slate-400 line-through{% endif %}">
             <td class="px-3 py-2">{{ move.effective_date|date:"d/m/Y" }}</td>
-            <td class="px-3 py-2">{% if move.document.kind == "REVERSAL" %}Отмена {{ move.document.reverses.number }}{% elif move.ui_url %}<a class="underline" href="{{ move.ui_url }}">{{ move.document.number }}</a>{% else %}{{ move.document.number }}{% endif %}{% if move.is_cancelled %} <span class="chip bg-red-100 text-red-800 no-underline">{% if move.document.kind == "REVERSAL" %}отмена{% else %}отменён{% endif %}</span>{% endif %}</td>
+            <td class="px-3 py-2">{% if move.document.kind == "REVERSAL" %}Отмена {{ move.document.reverses.number }}{% elif move.ui_url %}<a class="underline" href="{{ move.ui_url }}">{{ move.document.number }}</a>{% else %}{{ move.document.number }}{% endif %}</td>
             <td class="px-3 py-2">{{ move.product.name }}</td>
             <td class="px-3 py-2">{{ move.location.warehouse.name }}</td>
+            <td class="px-3 py-2">{% include "ui/_doc_status.html" with kind=move.document.kind state=move.document.state cancelled=move.is_cancelled %}</td>
             <td class="px-3 py-2 text-right tabular-nums">{{ move.qty_delta|qty }} {{ move.product.unit|unit }}</td>
           </tr>
-        {% empty %}<tr><td colspan="5" class="px-3 py-8 text-center text-slate-500">Движений нет.</td></tr>{% endfor %}
+        {% empty %}<tr><td colspan="6" class="px-3 py-8 text-center text-slate-500">Движений нет.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

@@ -18,11 +18,11 @@
   <div class="card overflow-x-auto">
     <table class="data-table">
       <thead>
-        <tr><th>Дата</th><th>Документ</th><th>Что</th><th class="text-right">Сумма</th><th class="text-right">Остаток</th><th>Комментарий</th></tr>
+        <tr><th>Дата</th><th>Документ</th><th>Что</th><th>Состояние</th><th class="text-right">Сумма</th><th class="text-right">Остаток</th><th>Комментарий</th></tr>
       </thead>
       <tbody>
         <tr class="bg-slate-100 font-semibold">
-          <td>{{ date_from|date:"d/m/Y" }}</td><td></td><td>На начало</td><td></td>
+          <td>{{ date_from|date:"d/m/Y" }}</td><td></td><td>На начало</td><td></td><td></td>
           <td class="text-right tabular-nums">{{ opening|money }}</td><td></td>
         </tr>
         {% for row in rows %}
@@ -30,15 +30,16 @@
             <td class="whitespace-nowrap">{{ row.effective_date|date:"d/m/Y" }}</td>
             <td class="whitespace-nowrap">{% if row.url %}<a class="underline decoration-slate-300" href="{{ row.url }}">{{ row.document__number }}</a>{% else %}{{ row.document__number }}{% endif %}</td>
             <td>{{ row.column_label }}</td>
+            <td>{% include "ui/_doc_status.html" with kind=row.document__kind state="POSTED" cancelled=row.cancelled %}</td>
             <td class="text-right tabular-nums">{{ row.signed|money }}</td>
             <td class="text-right tabular-nums">{{ row.balance|money }}</td>
             <td class="max-w-md text-slate-600">{{ row.document__note|default:row.memo }}</td>
           </tr>
         {% empty %}
-          <tr><td colspan="6" class="px-3 py-6 text-center text-slate-500">За период документов нет.</td></tr>
+          <tr><td colspan="7" class="px-3 py-6 text-center text-slate-500">За период документов нет.</td></tr>
         {% endfor %}
         <tr class="border-t-2 border-slate-300 bg-slate-100 font-semibold">
-          <td>{{ date_to|date:"d/m/Y" }}</td><td></td><td>На конец</td><td></td>
+          <td>{{ date_to|date:"d/m/Y" }}</td><td></td><td>На конец</td><td></td><td></td>
           <td class="text-right tabular-nums {% if closing > 0 %}text-emerald-700{% endif %}">{{ closing|money }}</td>
           <td>{% if closing > 0 %}{{ party.name }} должен нам{% elif closing < 0 %}Мы должны{% else %}Расчёты закрыты{% endif %}</td>
         </tr>

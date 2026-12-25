@@ -26,13 +26,13 @@
       <h2 class="text-sm text-slate-500">Продажи</h2>
       <p class="mt-1 text-2xl font-semibold tabular-nums">{{ r.sales.amount|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
       {% include "ui/_month_change.html" with value=r.sales.change up_is_good=True %}
-      <p class="mt-1 text-xs text-slate-500">{{ r.sales.invoices }} накладных{% for item in r.sales.by_type %} · {{ item.label|lower }} {{ item.tons }} т{% endfor %}</p>
+      <p class="mt-1 text-xs text-slate-500">{{ r.sales.invoices }} накладных{% for item in r.sales.by_type %} · {{ item.label|lower }} <span class="whitespace-nowrap">{{ item.tons }} т</span>{% endfor %}</p>
     </article>
     <article class="card p-4">
       <h2 class="text-sm text-slate-500">Получено от покупателей</h2>
       <p class="mt-1 text-2xl font-semibold tabular-nums">{{ r.money.totals.total|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
       {% include "ui/_month_change.html" with value=r.money_change up_is_good=True %}
-      <p class="mt-1 text-xs text-slate-500">при продаже {{ r.money.totals.sale|money }} · погашение долга {{ r.money.totals.later|money }}</p>
+      <p class="mt-1 text-xs text-slate-500">при продаже <span class="whitespace-nowrap">{{ r.money.totals.sale|money }}</span> · погашение долга <span class="whitespace-nowrap">{{ r.money.totals.later|money }}</span></p>
     </article>
     <article class="card p-4">
       <h2 class="text-sm text-slate-500">Долг покупателей на {{ r.period.end|date:"d/m" }}</h2>
@@ -40,7 +40,7 @@
       <p class="mt-1 text-xs font-medium {% if r.debt_change > 0 %}text-red-700{% elif r.debt_change < 0 %}text-emerald-700{% else %}text-slate-500{% endif %}">
         {% if r.debt_change > 0 %}▲ вырос на {{ r.debt_change|money }}{% elif r.debt_change < 0 %}▼ снизился на {{ r.debt_change|money|cut:"−" }}{% else %}не изменился{% endif %} за период
       </p>
-      <p class="mt-1 text-xs text-slate-500">должны {{ r.debts.end.debtors }} покупателей{% if r.debts.end.advance %} · предоплата {{ r.debts.end.advance|money }}{% endif %}</p>
+      <p class="mt-1 text-xs text-slate-500">должны {{ r.debts.end.debtors }} покупателей{% if r.debts.end.advance %} · предоплата <span class="whitespace-nowrap">{{ r.debts.end.advance|money }}</span>{% endif %}</p>
     </article>
     {% if r.output %}
     <article class="card p-4">
@@ -52,9 +52,9 @@
     {% endif %}
     <article class="card p-4">
       <h2 class="text-sm text-slate-500">Все деньги за период</h2>
-      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ r.cash.closing|money }} <span class="text-sm font-normal text-slate-500">сом на конец</span></p>
-      <p class="mt-1 text-xs text-slate-500">пришло {{ r.cash.total_in|money }} · ушло {{ r.cash.total_out|money }}</p>
-      <p class="text-xs text-slate-500">на начало {{ r.cash.opening|money }}</p>
+      <p class="mt-1 text-2xl font-semibold tabular-nums">{{ r.cash.closing|money }} <span class="text-sm font-normal text-slate-500">сом</span></p>
+      <p class="mt-1 text-xs text-slate-500">пришло <span class="whitespace-nowrap">{{ r.cash.total_in|money }}</span> · ушло <span class="whitespace-nowrap">{{ r.cash.total_out|money }}</span></p>
+      <p class="text-xs text-slate-500">на начало <span class="whitespace-nowrap">{{ r.cash.opening|money }}</span></p>
     </article>
   </section>
 

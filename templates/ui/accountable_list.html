@@ -20,7 +20,7 @@
   {% endif %}
   <div class="card overflow-x-auto">
     <table class="data-table">
-      <thead><tr><th>Дата</th><th>Документ</th><th>Сотрудник</th><th>На что</th><th class="text-right">Выдано</th><th class="text-right">Не отчитался</th><th><span class="sr-only">Действия</span></th></tr></thead>
+      <thead><tr><th>Дата</th><th>Документ</th><th>Сотрудник</th><th>На что</th><th>Состояние</th><th class="text-right">Выдано</th><th class="text-right">Не отчитался</th><th><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>
         {% for row in rows %}
           <tr{% if row.money %} data-href="{% url 'money_detail' row.money.pk %}"{% endif %}>
@@ -28,6 +28,7 @@
             <td class="whitespace-nowrap">{% if row.money %}<a class="font-medium text-accent-ink underline" href="{% url 'money_detail' row.money.pk %}">{{ row.item.document.number }}</a>{% else %}{{ row.item.document.number }}{% endif %}</td>
             <td>{{ row.item.party.name }}</td>
             <td class="max-w-sm text-slate-600">{{ row.item.document.note|default:"—"|truncatechars:80 }}</td>
+            <td>{% include "ui/_doc_status.html" with kind=row.item.document.kind state=row.item.document.state cancelled=False %}</td>
             <td class="text-right tabular-nums">{{ row.item.amount|money }} {{ row.item.currency }}</td>
             <td class="text-right font-semibold tabular-nums">{{ row.left|money }}</td>
             <td class="text-right">
@@ -39,7 +40,7 @@
             </td>
           </tr>
         {% empty %}
-          <tr><td colspan="7" class="px-3 py-10 text-center text-slate-500">Все отчитались — подотчётных сумм нет.</td></tr>
+          <tr><td colspan="8" class="px-3 py-10 text-center text-slate-500">Все отчитались — подотчётных сумм нет.</td></tr>
         {% endfor %}
       </tbody>
     </table>

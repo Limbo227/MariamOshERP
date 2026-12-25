@@ -37,6 +37,7 @@
 - Разделы и их группы — `BLOCKS` в [apps/ui/navigation.py](../apps/ui/navigation.py). Новая страница меню добавляется туда. Страница, которую человеку нельзя открыть или которой нет у предприятия, в меню не попадает (`page_allowed`).
 - Окно рабочего места — [templates/ui/workspace.html](../templates/ui/workspace.html) и [static/js/workspace.js](../static/js/workspace.js). Каждое окно — отдельный фрейм того же сайта; страница в окне рисуется без своего меню.
 - Звёздочка в заголовке страницы — тег `favorite_star` и [static/js/favorites.js](../static/js/favorites.js); ← и → — [static/js/embedded.js](../static/js/embedded.js).
+- Таблицы списков и отчётов — класс `data-table` внутри `card overflow-x-auto` ([static/src/app.css](../static/src/app.css)): ширина по содержимому, печать, `is-dense` для таблиц с многими столбцами, `is-months` для отчёта по месяцам. Закрепляет заголовок [static/js/tables.js](../static/js/tables.js). Новые списки и отчёты делать этими же классами.
 - Страница, открытая отдельно (не в окне рабочего места), показывает те же разделы в левой колонке.
 
 ## Проверить, как видит программу кассир или оператор

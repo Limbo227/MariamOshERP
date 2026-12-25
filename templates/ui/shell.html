@@ -29,7 +29,7 @@
           <span class="hidden h-8 w-8 place-items-center rounded-full bg-accent-soft text-xs font-bold text-accent-ink sm:grid" title="{{ user.get_username }}">{{ user.get_username|slice:":2"|upper }}</span>
         </div>
       </header>
-      <main class="px-4 py-5 lg:px-6" data-preserve-scroll>
+      <main class="page-body px-4 py-5 lg:px-6" data-preserve-scroll>
         {% if messages %}
           <ul class="mb-4 space-y-2 print:hidden">
             {% for message in messages %}
@@ -42,6 +42,7 @@
     </div>
   </div>
   <script src="{% static 'js/dates.js' %}"></script>
+  <script src="{% static 'js/tables.js' %}"></script>
   <script src="{% static 'js/embedded.js' %}"></script>
   <script src="{% static 'js/favorites.js' %}"></script>
   <script>

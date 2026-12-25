@@ -77,7 +77,7 @@
           · {{ contract_group.contract.currency }}
         </h3>
         <div class="card mb-4 overflow-x-auto">
-          <table class="data-table">
+          <table class="data-table is-dense">
             <thead class="bg-slate-50"><tr>
               <th>Спецификация</th><th>Товар</th><th class="text-right">Цена / кг</th><th class="text-right">План</th>
               <th class="text-right">Принято</th><th class="text-right">%</th><th class="text-right">План, сумма</th>
@@ -93,7 +93,7 @@
                   </td>
                   <td>{{ row.product.name|default:"—" }}</td>
                   <td class="text-right tabular-nums">{{ row.price|money }} {{ row.currency }}</td>
-                  <td class="text-right tabular-nums">{{ row.planned_qty|qty }} кг{% if row.planned_tonnes %} <span class="text-slate-500">/ {{ row.planned_tonnes|qty }} т</span>{% endif %}</td>
+                  <td class="text-right tabular-nums">{{ row.planned_qty|qty }} кг{% if row.planned_tonnes %} <span class="block text-xs text-slate-500">{{ row.planned_tonnes|qty }} т</span>{% endif %}</td>
                   <td class="text-right tabular-nums">{{ row.received_qty|qty }}</td>
                   <td class="text-right">
                     <span class="tabular-nums">{% if row.percent is not None %}{{ row.percent }}%{% else %}—{% endif %}</span>

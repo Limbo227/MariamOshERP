@@ -512,7 +512,7 @@ def report_cashflow(request):
             "report": report,
             "sides": [
                 (report["money_in"], "Поступления", report["total_in"], report["month_in"]),
-                (report["money_out"], "Платежи", report["total_out"], report["month_out"]),
+                (report["money_out"], "Выбытие", report["total_out"], report["month_out"]),
             ],
             "choices": choices,
             "tabs": tabs,
@@ -544,7 +544,7 @@ def _cashflow_rows(report, chosen, start, end, months_mode):
     ]
     for side, title, total, month_totals in (
         (report["money_in"], "Поступления", report["total_in"], report["month_in"]),
-        (report["money_out"], "Платежи", report["total_out"], report["month_out"]),
+        (report["money_out"], "Выбытие", report["total_out"], report["month_out"]),
     ):
         out.append([title, total, *(month_totals if months_mode else [])])
         for section in side:

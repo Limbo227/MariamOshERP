@@ -50,7 +50,7 @@
     {% endif %}
   </div>
   <div class="card overflow-x-auto">
-    <table class="data-table">
+    <table class="data-table{% if months_mode %} is-months{% endif %}">
       <thead>
         <tr>
           <th>{% if by == "customers" %}Покупатель / товар{% else %}Товар / покупатель{% endif %}</th>
