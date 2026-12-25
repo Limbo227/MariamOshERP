@@ -10,8 +10,8 @@
     <label class="text-sm">По<input type="text" data-date="1" placeholder="ДД/ММ/ГГГГ" autocomplete="off" inputmode="numeric" maxlength="10" name="date_to" value="{{ date_to|dmy }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label>
     <button class="btn-ghost">Показать</button>
   </form>
-  <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
-    <table class="min-w-full text-sm">
+  <div class="card overflow-x-auto">
+    <table class="data-table">
       <thead class="bg-slate-50 text-left text-slate-500"><tr>
         <th class="px-3 py-2">Счёт</th><th class="px-3 py-2">Валюта</th><th class="px-3 py-2 text-right">Начало</th><th class="px-3 py-2 text-right">Приход</th><th class="px-3 py-2 text-right">Расход</th><th class="px-3 py-2 text-right">Конец</th><th class="px-3 py-2 text-right">Сейчас</th>
       </tr></thead>

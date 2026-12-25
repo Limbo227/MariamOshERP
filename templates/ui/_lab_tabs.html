@@ -1,5 +1,5 @@
 {% load ui_format %}
-<nav class="mb-4 flex gap-1 overflow-x-auto border-b border-line print:hidden" aria-label="Лаборатория">
+<nav class="mb-4 flex flex-wrap gap-x-1 border-b border-line print:hidden" aria-label="Лаборатория">
   {% if can.lab_wagons %}<a class="{% tab_class request 'lab_wagons' 'lab_wagon' 'lab_passport' %}" href="{% url 'lab_wagons' %}">Анализы вагонов</a>{% endif %}
   {% if can.lab_flour %}<a class="{% tab_class request 'lab_flour' %}" href="{% url 'lab_flour' %}">Контроль муки</a>{% endif %}
 </nav>

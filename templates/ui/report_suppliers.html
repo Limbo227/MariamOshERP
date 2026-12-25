@@ -6,8 +6,8 @@
 {% block content %}
   {% include "ui/_report_tabs.html" %}
   <p class="mb-4 text-sm text-slate-600">Каждая валюта показана отдельно. Долг — мы должны. Аванс — поставщик должен нам.</p>
-  <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
-    <table class="min-w-full text-sm">
+  <div class="card overflow-x-auto">
+    <table class="data-table">
       <thead class="bg-slate-50 text-left text-slate-500"><tr>
         <th class="px-3 py-2">Поставщик</th><th class="px-3 py-2">Валюта</th><th class="px-3 py-2 text-right">Долг</th><th class="px-3 py-2 text-right">Аванс</th>
       </tr></thead>

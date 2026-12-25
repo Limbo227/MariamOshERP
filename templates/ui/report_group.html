@@ -32,19 +32,20 @@
     {% if mode != 'all' %}<p class="mb-3 text-sm text-slate-600">Показаны только {% if mode == 'money' %}денежные{% else %}товарные{% endif %} операции. Итоги и сальдо включают все операции.</p>{% endif %}
     <div class="card overflow-x-auto">
       <table class="data-table">
-        <thead><tr><th>Дата</th><th>Документ</th><th>Операция</th><th class="text-right">Передали</th><th class="text-right">Получили</th><th class="text-right">Общее сальдо</th></tr></thead>
+        <thead><tr><th>Дата</th><th>Документ</th><th>Операция</th><th>Состояние</th><th class="text-right">Передали</th><th class="text-right">Получили</th><th class="text-right">Общее сальдо</th></tr></thead>
         <tbody>
           {% for row in rows %}
             <tr>
               <td class="whitespace-nowrap">{{ row.effective_date|dmy }}</td>
               <td>{% if row.url %}<a class="text-accent-ink underline" href="{{ row.url }}">{{ row.document__number }}</a>{% else %}{{ row.document__number }}{% endif %}</td>
               <td>{{ row.label }}<div class="text-xs text-slate-500">{{ row.memo }}</div></td>
+              <td>{% include "ui/_doc_status.html" with kind=row.document__kind state="POSTED" cancelled=row.cancelled %}</td>
               <td class="text-right tabular-nums">{{ row.out|money }}</td><td class="text-right tabular-nums">{{ row.in|money }}</td>
               <td class="text-right tabular-nums">{{ row.balance|money }}</td>
             </tr>
-          {% empty %}<tr><td colspan="6" class="py-6 text-center text-slate-500">За выбранный период операций нет.</td></tr>{% endfor %}
+          {% empty %}<tr><td colspan="7" class="py-6 text-center text-slate-500">За выбранный период операций нет.</td></tr>{% endfor %}
         </tbody>
-        <tfoot><tr><td colspan="5">Общее сальдо на {{ date_to|dmy }}</td><td class="text-right font-semibold">{{ closing|money }}</td></tr></tfoot>
+        <tfoot><tr><td colspan="6">Общее сальдо на {{ date_to|dmy }}</td><td class="text-right font-semibold">{{ closing|money }}</td></tr></tfoot>
       </table>
     </div>
   {% else %}

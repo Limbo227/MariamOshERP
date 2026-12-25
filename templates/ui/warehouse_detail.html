@@ -9,8 +9,8 @@
     {% if can.location_create %}<a class="btn-primary" href="{% url 'location_create' %}?warehouse={{ warehouse.pk }}">Добавить место</a>{% endif %}
   </div>
   <p class="mb-4 text-sm text-slate-600">Код {{ warehouse.code }} · Назначение — {{ warehouse.get_kind_display }} · Тип номенклатуры — {% if warehouse.category %}{{ warehouse.category.name }} ({{ warehouse.category.get_kind_display|lower }}){% else %}любые типы{% endif %}.</p>
-  <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
-    <table class="min-w-full text-sm">
+  <div class="card overflow-x-auto">
+    <table class="data-table">
       <thead class="bg-slate-50 text-left text-slate-500"><tr><th class="px-3 py-2 font-medium">Место хранения</th><th class="px-3 py-2 font-medium">Состояние</th></tr></thead>
       <tbody>
         {% for location in locations %}

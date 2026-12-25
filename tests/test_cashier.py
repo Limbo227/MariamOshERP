@@ -218,6 +218,42 @@ def test_journals_hide_cancelled_documents_unless_asked(desk):
     assert sorted(row["amount"] for row in shown) == [D("-500"), D("500"), D("1200")]
 
 
+def test_the_report_puts_money_in_on_the_left_and_money_out_on_the_right(desk):
+    money(desk, "income", "700", expense_category=article("OTHER_INCOME"))
+    money(desk, "expense", "300", expense_category=article("OTHER"))
+    period = {"date_from": "2026-12-01", "date_to": "2026-12-05"}
+    page = desk.client.get(reverse("report_cashflow"), period).content.decode()
+    main = page[page.index("<main") :]
+    assert main.count("<table") == 2 and main.index(">Поступления</th>") < main.index(">Выбытие</th>")
+    months = desk.client.get(reverse("report_cashflow"), {**period, "months": "1"}).content.decode()
+    assert months[months.index("<main") :].count("<table") == 1
+
+
+def test_journals_say_whether_a_document_is_posted_or_cancelled(desk):
+    money(desk, "expense", "300", expense_category=article("OTHER"))
+    gone = money(desk, "expense", "999", expense_category=article("OTHER"))
+    reverse_document(gone.document, effective_date=DAY)
+    period = {"account": desk.cash.pk, "date_from": "2026-12-01", "date_to": "2026-12-05"}
+    page = desk.client.get(reverse("cash_out"), period).content.decode()
+    assert page.count(">Проведён<") == 1 and ">Отменён<" not in page
+    for name in ("cash_out", "cash_book"):
+        page = desk.client.get(reverse(name), {**period, "cancelled": "1"}).content.decode()
+        assert (page.count(">Проведён<"), page.count(">Отменён<"), page.count(">Отмена<")) == (1, 1, 1), name
+
+
+def test_a_statement_marks_a_cancelled_payment(desk):
+    paid = money(desk, "group-out", "500", party=desk.mpz)
+    reverse_document(paid.document, effective_date=DAY)
+    period = {"date_from": "2026-12-01", "date_to": "2026-12-05"}
+    pages = (
+        desk.client.get(reverse("report_debtor", args=[desk.mpz.pk]), period),
+        desk.client.get(reverse("report_group"), {**period, "party": desk.mpz.pk}),
+    )
+    for page in pages:
+        text = page.content.decode()
+        assert ">Отменён<" in text and ">Отмена<" in text and ">Проведён<" not in text
+
+
 def test_editing_a_transfer_to_a_company_of_the_group_changes_its_balance(desk):
     document = money(desk, "group-out", "500000", party=desk.mpz)
     update_money(document, account=desk.cash, amount="350000", effective_date=DAY, party=desk.mpz)

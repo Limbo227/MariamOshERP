@@ -5,8 +5,8 @@
 {% block heading %}{{ title }}{% endblock %}
 {% block content %}
   {% if can.account_create %}<div class="mb-4"><a class="btn-primary" href="{% url 'account_create' kind %}">Добавить</a></div>{% endif %}
-  <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
-    <table class="min-w-full text-sm">
+  <div class="card overflow-x-auto">
+    <table class="data-table">
       <thead class="bg-slate-50 text-left text-slate-500"><tr>
         <th class="px-3 py-2 font-medium">Название</th><th class="px-3 py-2 font-medium">Валюта</th><th class="px-3 py-2 font-medium">Тип</th><th class="px-3 py-2 text-right font-medium">Остаток</th><th class="px-3 py-2 font-medium">Состояние</th><th class="px-3 py-2 text-right font-medium">Действия</th>
       </tr></thead>

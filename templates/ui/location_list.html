@@ -15,8 +15,8 @@
     </form>
     <a class="btn-primary" href="{% url 'location_create' %}">Добавить место</a>
   </div>
-  <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
-    <table class="min-w-full text-sm">
+  <div class="card overflow-x-auto">
+    <table class="data-table">
       <thead class="bg-slate-50 text-left text-slate-500"><tr><th class="px-3 py-2 font-medium">Склад</th><th class="px-3 py-2 font-medium">Место</th><th class="px-3 py-2 font-medium">Состояние</th></tr></thead>
       <tbody>
         {% for location in page %}

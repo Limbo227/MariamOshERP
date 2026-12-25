@@ -17,17 +17,18 @@
     <h2 class="text-base font-semibold">Последние движения</h2>
     <form method="get">{% include "ui/_cancelled_toggle.html" %}</form>
   </div>
-  <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
-    <table class="min-w-full text-sm">
-      <thead class="bg-slate-50 text-left text-slate-500"><tr><th class="px-3 py-2 font-medium">Дата</th><th class="px-3 py-2 font-medium">Документ</th><th class="px-3 py-2 text-right font-medium">Сумма</th></tr></thead>
+  <div class="card overflow-x-auto">
+    <table class="data-table">
+      <thead class="bg-slate-50 text-left text-slate-500"><tr><th class="px-3 py-2 font-medium">Дата</th><th class="px-3 py-2 font-medium">Документ</th><th class="px-3 py-2">Состояние</th><th class="px-3 py-2 text-right font-medium">Сумма</th></tr></thead>
       <tbody>
         {% for move in moves %}
           <tr class="border-t border-slate-100 {% if move.is_cancelled %}text-slate-400 line-through{% endif %}">
             <td class="px-3 py-2">{{ move.effective_date|date:"d/m/Y" }}</td>
             <td class="px-3 py-2">{% if move.document.kind == "REVERSAL" %}Отмена {{ move.document.reverses.number }}{% elif move.money_id %}<a class="underline" href="{% url 'money_detail' move.money_id %}">{% if move.operation %}{{ move.operation.name }}{% else %}{{ move.document.get_kind_display }}{% endif %} {{ move.document.number }}</a>{% else %}{{ move.document }}{% endif %}</td>
+            <td class="px-3 py-2">{% include "ui/_doc_status.html" with kind=move.document.kind state=move.document.state cancelled=move.is_cancelled %}</td>
             <td class="px-3 py-2 text-right tabular-nums">{{ move.amount_delta|money }}</td>
           </tr>
-        {% empty %}<tr><td colspan="3" class="px-3 py-8 text-center text-slate-500">Движений нет.</td></tr>{% endfor %}
+        {% empty %}<tr><td colspan="4" class="px-3 py-8 text-center text-slate-500">Движений нет.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

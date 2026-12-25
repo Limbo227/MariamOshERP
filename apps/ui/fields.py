@@ -68,7 +68,9 @@ def style_fields(form):
             widget.attrs.pop("step", None)
             widget.attrs["autocomplete"] = "off"
         if isinstance(widget, forms.Textarea):
-            widget.attrs.setdefault("rows", 3)
+            # Django itself asks for 10 rows: the button «Сохранить» would go below the screen.
+            if str(widget.attrs.get("rows", 10)) == "10":
+                widget.attrs["rows"] = 3
         if isinstance(field, forms.DateField):
             widget.input_type = "text"
             widget.format = DATE_FORMAT

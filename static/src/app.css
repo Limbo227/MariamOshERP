@@ -16,6 +16,14 @@
   --color-accent-ink: #0a5a54;
 }
 
+@page {
+  margin: 12mm;
+}
+@page months {
+  size: landscape;
+  margin: 8mm;
+}
+
 @layer components {
   .btn-primary {
     @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-semibold text-white no-underline hover:bg-accent-hover;
@@ -33,7 +41,7 @@
     @apply flex items-center justify-between gap-3 border-b border-line px-4 py-3;
   }
   .chip {
-    @apply inline-flex rounded-full px-2 py-0.5 text-xs font-medium;
+    @apply inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium;
   }
   .badge {
     @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700;
@@ -57,6 +65,146 @@
   }
   .data-table tbody tr {
     @apply border-t border-slate-100;
+  }
+  .data-table tbody tr:hover > td {
+    @apply bg-slate-50;
+  }
+  /* A number is read in one piece: 431 240 870,72 never breaks at its spaces. */
+  .data-table .tabular-nums {
+    @apply whitespace-nowrap;
+  }
+  /* Long words (a comment, a list of goods) take a second line instead of pushing the sum away. */
+  .data-table td {
+    max-width: 26rem;
+  }
+  /* A table is as wide as what is written in it, not as the monitor: a name and its sum stay side by side.
+     A table inside a grid keeps the width of its column. */
+  :not(.grid) > .card.overflow-x-auto:has(> .data-table) {
+    width: fit-content;
+    min-width: min(100%, 44rem);
+    max-width: 100%;
+  }
+  /* static/js/tables.js: the table fits its box, so its heading may stick to the top of the page. */
+  @media screen {
+    .overflow-x-auto.is-fitting {
+      overflow: clip;
+    }
+    .is-fitting > .data-table > thead th {
+      position: sticky;
+      top: var(--table-top, 0px);
+      z-index: 5;
+      box-shadow: inset 0 -1px 0 var(--color-line);
+    }
+  }
+  /* Many columns: less air between them. */
+  .data-table.is-dense :is(th, td) {
+    @apply px-2;
+  }
+  /* A column for every month: smaller, and the first column stays when the table is scrolled to the right. */
+  .data-table.is-months {
+    @apply text-[13px];
+  }
+  .data-table.is-months :is(th, td):not(:first-child) {
+    @apply px-2;
+  }
+  .data-table.is-months :is(th, td):first-child {
+    @apply sticky left-0 max-w-60 min-w-44;
+    z-index: 4;
+    background: inherit;
+    box-shadow: inset -1px 0 0 var(--color-line);
+  }
+  .data-table.is-months thead th:first-child {
+    z-index: 6;
+    @apply bg-slate-50;
+  }
+  .data-table.is-months tbody tr:not([class*="bg-"]),
+  .data-table.is-months tfoot tr:not([class*="bg-"]) {
+    @apply bg-white;
+  }
+  /* On paper the whole table fits the sheet, down to the last column; the total is printed once, at the end. */
+  @media print {
+    .overflow-x-auto:has(> .data-table) {
+      width: 100% !important;
+      min-width: 0 !important;
+      max-width: none !important;
+      overflow: visible;
+      border: 0;
+      box-shadow: none;
+    }
+    .data-table {
+      width: 100%;
+      font-size: 10px;
+      line-height: 1.35;
+    }
+    .data-table :is(th, td) {
+      padding-block: 2px;
+      padding-right: 5px;
+      overflow-wrap: anywhere;
+    }
+    .data-table :is(th, td):not(:first-child) {
+      padding-left: 5px;
+    }
+    .data-table th {
+      font-size: 10px;
+      white-space: normal;
+    }
+    .data-table .whitespace-nowrap,
+    .data-table .tabular-nums {
+      overflow-wrap: normal;
+    }
+    .data-table tr {
+      break-inside: avoid;
+    }
+    .data-table tfoot {
+      display: table-row-group;
+    }
+    .data-table .text-xs {
+      font-size: 9px;
+      line-height: 1.3;
+    }
+    /* Twelve months go on a sheet laid on its side, together with the totals above the table. */
+    body:has(.data-table.is-months) {
+      page: months;
+    }
+    .data-table.is-months {
+      font-size: 7.5px;
+    }
+    .data-table.is-months th {
+      font-size: 7.5px;
+    }
+    .data-table.is-months :is(th, td):not(:first-child) {
+      padding-inline: 2px;
+    }
+    .data-table.is-months :is(th, td):first-child {
+      position: static;
+      min-width: 0;
+      box-shadow: none;
+    }
+  }
+  /* «Денежный поток»: the name of a side and its total, in the heading of its column. */
+  .data-table th.flow-title {
+    @apply py-2.5 text-base text-ink;
+  }
+  .data-table th.flow-title.text-emerald-700 {
+    @apply text-emerald-700;
+  }
+  /* The page itself stops at a comfortable width; a table by months may use the whole monitor. */
+  .page-body {
+    max-width: 84rem;
+  }
+  .page-body:has(.is-months) {
+    max-width: none;
+  }
+  /* The filter above a list: every caption over its field. */
+  .page-body form[method="get"] label:has(> .field-input, > .date-box) {
+    @apply flex flex-col gap-1;
+  }
+  .page-body form[method="get"] label > .field-input,
+  .page-body form[method="get"] .date-box > .field-input {
+    @apply mt-0;
+  }
+  .page-body form[method="get"] label:has(> input[type="checkbox"]) {
+    @apply inline-flex min-h-10 items-center gap-2;
   }
   /* Rows people type into: product, count, price. Big enough for a tablet in the workshop. */
   .entry-table {

@@ -1,0 +1,25 @@
+{% load ui_format %}
+{# Rows of one side of «Денежный поток»: sections, their lines, lines under a line. Params: side, months_mode. #}
+{% for section in side %}
+  <tr class="font-semibold">
+    <td class="{% if months_mode %}pl-6{% endif %}">{% if section.url %}<a class="underline decoration-slate-300" href="{{ section.url }}">{{ section.label }}</a>{% else %}{{ section.label }}{% endif %}</td>
+    <td class="text-right tabular-nums">{{ section.total|money }}</td>
+    {% if months_mode %}{% for value in section.months %}<td class="text-right tabular-nums">{% if value %}{{ value|money }}{% endif %}</td>{% endfor %}{% endif %}
+  </tr>
+  {% for line in section.lines %}
+    <tr>
+      <td class="{% if months_mode %}pl-10{% else %}pl-7{% endif %} {% if line.children %}font-medium{% endif %}">{% if line.url %}<a class="underline decoration-slate-300" href="{{ line.url }}">{{ line.label }}</a>{% else %}{{ line.label }}{% endif %}</td>
+      <td class="text-right tabular-nums">{{ line.amount|money }}</td>
+      {% if months_mode %}{% for value in line.months %}<td class="text-right tabular-nums">{% if value %}{{ value|money }}{% endif %}</td>{% endfor %}{% endif %}
+    </tr>
+    {% for child in line.children %}
+      <tr class="text-slate-600">
+        <td class="{% if months_mode %}pl-14{% else %}pl-11{% endif %}">{% if child.url %}<a class="underline decoration-slate-300" href="{{ child.url }}">{{ child.label }}</a>{% else %}{{ child.label }}{% endif %}</td>
+        <td class="text-right tabular-nums">{{ child.amount|money }}</td>
+        {% if months_mode %}{% for value in child.months %}<td class="text-right tabular-nums">{% if value %}{{ value|money }}{% endif %}</td>{% endfor %}{% endif %}
+      </tr>
+    {% endfor %}
+  {% endfor %}
+{% empty %}
+  <tr><td colspan="2" class="px-3 py-4 text-center text-slate-500">За период движений нет.</td></tr>
+{% endfor %}

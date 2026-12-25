@@ -8,8 +8,8 @@
     <form method="get"><label class="text-sm">Поиск<input name="q" value="{{ q }}" class="mt-1 block rounded-md border border-slate-300 px-3 py-2"></label> <button class="btn-ghost">Найти</button></form>
     <a class="btn-primary" href="{% url 'contract_create' %}">Новый договор</a>
   </div>
-  <div class="overflow-auto rounded-xl border border-slate-200 bg-white">
-    <table class="min-w-full text-sm">
+  <div class="card overflow-x-auto">
+    <table class="data-table">
       <thead class="bg-slate-50 text-left text-slate-500"><tr><th class="px-3 py-2">Номер</th><th class="px-3 py-2">Поставщик</th><th class="px-3 py-2">Дата</th><th class="px-3 py-2 text-right">Спецификаций</th><th class="px-3 py-2">Состояние</th><th class="px-3 py-2"><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>
         {% for contract in page %}

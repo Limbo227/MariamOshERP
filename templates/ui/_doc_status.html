@@ -1,0 +1,5 @@
+{% comment %}
+  «Состояние» of a document in a list, the same words everywhere.
+  Params: kind and state of the document, cancelled — it has a reversal document.
+{% endcomment %}
+{% if kind == "REVERSAL" %}<span class="badge badge-warn">Отмена</span>{% elif cancelled %}<span class="badge badge-bad">Отменён</span>{% elif state == "POSTED" %}<span class="badge badge-ok">Проведён</span>{% else %}<span class="badge">Черновик</span>{% endif %}
